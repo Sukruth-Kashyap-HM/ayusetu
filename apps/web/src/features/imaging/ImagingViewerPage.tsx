@@ -1,206 +1,295 @@
 import * as React from 'react'
-import { Link } from 'react-router'
 import {
-  Box,
-  Columns2,
   Contrast,
-  Layers,
+  FolderOpen,
   Move,
-  Radio,
+  RefreshCw,
   RotateCw,
   Ruler,
-  Search,
-  StickyNote,
+  SlidersHorizontal,
+  Sun,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { Panel, PanelBody, PanelHeader, Mono } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Textarea } from '@/components/ui/input'
-import { PageHeader, SourceBadge, UnavailableState } from '@/components/feedback/states'
-import { useStudies } from '@/services/queries'
-import { env } from '@/lib/env'
-import { formatBytes, formatDate } from '@/lib/utils'
+import { Label } from '@/components/ui/input'
+import { PageHeader } from '@/components/feedback/states'
+import { api } from '@/services/api/endpoints'
+import { describeError } from '@/services/api/client'
 import { toast } from 'sonner'
 
-const VIEWER_TOOLS = [
-  { label: 'Zoom', icon: Search },
-  { label: 'Pan', icon: Move },
-  { label: 'Window / Level', icon: Contrast },
-  { label: 'Rotate', icon: RotateCw },
-  { label: 'Measure', icon: Ruler },
-  { label: 'Multi-panel', icon: Columns2 },
-  { label: 'MPR', icon: Layers },
-  { label: '3D Volume', icon: Box },
-] as const
+interface ViewerMeta {
+  filename: string
+  width: number
+  height: number
+  modality: string
+  studyDescription: string
+  patientRef: string
+  studyInstanceUid: string
+}
 
 export function ImagingViewerPage() {
-  const studiesQuery = useStudies()
-  const studies = studiesQuery.data?.data ?? []
-  const [selectedStudyId, setSelectedStudyId] = React.useState('')
-  const [selectedSeriesId, setSelectedSeriesId] = React.useState('')
-  const [notes, setNotes] = React.useState('')
+  const canvasRef = React.useRef<HTMLCanvasElement>(null)
+  const imgRef = React.useRef<HTMLImageElement | null>(null)
+
+  const [meta, setMeta] = React.useState<ViewerMeta | null>(null)
+  const [zoom, setZoom] = React.useState(1)
+  const [pan, setPan] = React.useState({ x: 0, y: 0 })
+  const [brightness, setBrightness] = React.useState(100)
+  const [contrast, setContrast] = React.useState(100)
+  const [invert, setInvert] = React.useState(false)
+  const [rotation, setRotation] = React.useState(0)
+  const [tool, setTool] = React.useState<'pan' | 'measure'>('pan')
+  const [measurePts, setMeasurePts] = React.useState<{ x: number; y: number }[]>([])
+  const [loading, setLoading] = React.useState(false)
+
+  const dragStart = React.useRef<{ x: number; y: number; px: number; py: number } | null>(null)
+
+  const drawCanvas = React.useCallback(() => {
+    const canvas = canvasRef.current
+    const img = imgRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#090D16'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    if (!img) return
+
+    ctx.save()
+    ctx.translate(canvas.width / 2 + pan.x, canvas.height / 2 + pan.y)
+    ctx.rotate((rotation * Math.PI) / 180)
+    ctx.scale(zoom, zoom)
+    ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) invert(${invert ? 100 : 0}%)`
+
+    const fit = Math.min((canvas.width * 0.88) / img.width, (canvas.height * 0.88) / img.height)
+    const w = img.width * fit
+    const h = img.height * fit
+    ctx.drawImage(img, -w / 2, -h / 2, w, h)
+    ctx.restore()
+
+    // Draw 2-point pixel ruler in screen space
+    if (measurePts.length > 0) {
+      ctx.save()
+      ctx.strokeStyle = '#37D8C5'
+      ctx.fillStyle = '#37D8C5'
+      ctx.lineWidth = 2
+      measurePts.forEach((pt) => {
+        ctx.beginPath()
+        ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2)
+        ctx.fill()
+      })
+      if (measurePts.length === 2 && measurePts[0] && measurePts[1]) {
+        const a = measurePts[0]
+        const b = measurePts[1]
+        ctx.beginPath()
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, b.y)
+        ctx.stroke()
+        const pxDist = Math.hypot(b.x - a.x, b.y - a.y) / zoom
+        ctx.font = 'bold 13px sans-serif'
+        ctx.fillText(`${pxDist.toFixed(1)} px`, (a.x + b.x) / 2 + 8, (a.y + b.y) / 2 - 8)
+      }
+      ctx.restore()
+    }
+  }, [zoom, pan, brightness, contrast, invert, rotation, measurePts])
 
   React.useEffect(() => {
-    if (!selectedStudyId && studies[0]) {
-      setSelectedStudyId(studies[0].id)
-      setSelectedSeriesId(studies[0].series?.[0]?.id ?? '')
-    }
-  }, [studies, selectedStudyId])
+    drawCanvas()
+  }, [drawCanvas])
 
-  const activeStudy = studies.find((s) => s.id === selectedStudyId)
-  const ohifConfigured = Boolean(env.ohifViewerUrl)
+  const loadSrc = (src: string, nextMeta: ViewerMeta) => {
+    const im = new Image()
+    im.onload = () => {
+      imgRef.current = im
+      setMeta({ ...nextMeta, width: im.width, height: im.height })
+      setZoom(1)
+      setPan({ x: 0, y: 0 })
+      setBrightness(100)
+      setContrast(100)
+      setInvert(false)
+      setRotation(0)
+      setMeasurePts([])
+      requestAnimationFrame(drawCanvas)
+    }
+    im.src = src
+  }
+
+  const onFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setLoading(true)
+    try {
+      if (file.name.toLowerCase().endsWith('.dcm') || file.type === 'application/dicom') {
+        const res = await api.studies.previewDicom(file)
+        loadSrc(`data:image/png;base64,${res.pngBase64}`, {
+          filename: res.filename,
+          width: res.width,
+          height: res.height,
+          modality: res.modality,
+          studyDescription: res.studyDescription,
+          patientRef: res.patientRef,
+          studyInstanceUid: res.studyInstanceUid,
+        })
+        toast.success(`Decoded DICOM ${res.modality} slice cleanly.`)
+      } else {
+        loadSrc(URL.createObjectURL(file), {
+          filename: file.name,
+          width: 0,
+          height: 0,
+          modality: 'Image',
+          studyDescription: file.name,
+          patientRef: 'Local Scan',
+          studyInstanceUid: '—',
+        })
+      }
+    } catch (err) {
+      toast.error(describeError(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const resetAll = () => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+    setBrightness(100)
+    setContrast(100)
+    setInvert(false)
+    setRotation(0)
+    setMeasurePts([])
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const x = ((e.clientX - rect.left) * canvas.width) / rect.width
+    const y = ((e.clientY - rect.top) * canvas.height) / rect.height
+
+    if (tool === 'measure') {
+      setMeasurePts((pts) => (pts.length >= 2 ? [{ x, y }] : [...pts, { x, y }]))
+      return
+    }
+    dragStart.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y }
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!dragStart.current || tool !== 'pan') return
+    setPan({
+      x: dragStart.current.px + (e.clientX - dragStart.current.x),
+      y: dragStart.current.py + (e.clientY - dragStart.current.y),
+    })
+  }
+
+  const handlePointerUp = () => {
+    dragStart.current = null
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Standards-Aligned Workstation Boundary"
-        title="Medical Imaging Viewer (OHIF / Cornerstone3D)"
-        description="Integration boundary for DICOMweb QIDO-RS and WADO-RS rendering. Preserves original DICOM study/series/instance context without a fake clinical renderer."
-        badge={<SourceBadge source={studiesQuery.data?.source} />}
+        eyebrow="Interactive Medical Scan & DICOM Viewer"
+        title="Scan & DICOM Viewer"
+        description="Open any medical X-ray photo or .dcm DICOM file directly in your browser. Zoom, pan, adjust contrast/brightness, invert grayscale, rotate, or measure pixel distance."
         actions={
-          <Button size="sm" asChild>
-            <Link to="/app/carelink">
-              <Radio /> Transfer study
-            </Link>
-          </Button>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow transition hover:opacity-95">
+            <FolderOpen className="size-4" />
+            <span>{loading ? 'Decoding…' : 'Open Scan or .dcm File'}</span>
+            <input type="file" accept="image/*,.dcm,application/dicom" className="sr-only" onChange={onFileSelected} />
+          </label>
         }
       />
 
-      {/* Viewer toolbar (disabled until Cornerstone3D / OHIF is mounted) */}
+      {/* Interactive Toolbar — every control works */}
       <Panel>
-        <PanelBody className="flex flex-wrap items-center justify-between gap-2 py-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {VIEWER_TOOLS.map((tool) => {
-              const Icon = tool.icon
-              return (
-                <Button
-                  key={tool.label}
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={!ohifConfigured}
-                  title={ohifConfigured ? tool.label : `${tool.label} requires OHIF / Cornerstone3D engine`}
-                >
-                  <Icon />
-                  <span className="hidden sm:inline">{tool.label}</span>
-                </Button>
-              )
-            })}
-          </div>
-          <Badge tone={ohifConfigured ? 'success' : 'warning'}>
-            {ohifConfigured ? 'OHIF URL configured' : 'Engine not connected'}
-          </Badge>
+        <PanelBody className="flex flex-wrap items-center gap-2 py-3 text-xs">
+          <Button type="button" size="sm" variant={tool === 'pan' ? 'primary' : 'outline'} onClick={() => setTool('pan')}>
+            <Move /> Pan
+          </Button>
+          <Button type="button" size="sm" variant={tool === 'measure' ? 'primary' : 'outline'} onClick={() => setTool('measure')}>
+            <Ruler /> Measure
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setZoom((z) => Math.min(5, +(z + 0.25).toFixed(2)))}>
+            <ZoomIn /> Zoom +
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))}>
+            <ZoomOut /> Zoom -
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setRotation((r) => (r + 90) % 360)}>
+            <RotateCw /> Rotate 90°
+          </Button>
+          <Button type="button" size="sm" variant={invert ? 'secondary' : 'outline'} onClick={() => setInvert((v) => !v)}>
+            <SlidersHorizontal /> Invert
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={resetAll}>
+            <RefreshCw /> Reset
+          </Button>
+          <Badge tone="neutral" className="ml-auto">{Math.round(zoom * 100)}% · {rotation}°</Badge>
         </PanelBody>
       </Panel>
 
-      <div className="grid gap-5 lg:grid-cols-[260px_1fr_300px]">
-        {/* Study & Series Tree */}
+      <div className="grid gap-5 lg:grid-cols-[1fr_290px]">
         <Panel>
-          <PanelHeader title="Study & Series Tree" />
-          <PanelBody className="space-y-3">
-            {studies.map((st) => (
-              <div key={st.id} className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStudyId(st.id)
-                    setSelectedSeriesId(st.series?.[0]?.id ?? '')
-                  }}
-                  className={`w-full rounded-xl border p-2.5 text-left text-xs transition ${
-                    selectedStudyId === st.id ? 'border-primary bg-primary/10' : 'border-border hover:border-border-strong'
-                  }`}
-                >
-                  <p className="font-semibold">{st.description}</p>
-                  <p className="text-muted-foreground">{st.modalitySummary.join('/')} · {st.instanceCount} inst.</p>
-                </button>
-                {selectedStudyId === st.id && st.series && (
-                  <div className="ml-3 space-y-1 border-l border-border pl-2.5">
-                    {st.series.map((ser) => (
-                      <button
-                        key={ser.id}
-                        type="button"
-                        onClick={() => setSelectedSeriesId(ser.id)}
-                        className={`block w-full rounded-lg px-2 py-1.5 text-left text-[11px] ${
-                          selectedSeriesId === ser.id ? 'bg-muted font-semibold text-primary' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {ser.description} ({ser.instanceCount})
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+          <PanelBody className="p-3">
+            <div className="relative overflow-hidden rounded-2xl border border-border bg-[#090D16]">
+              <canvas
+                ref={canvasRef}
+                width={900}
+                height={560}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={handlePointerUp}
+                className={`h-[440px] w-full touch-none ${tool === 'measure' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+              />
+              {!meta && (
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white/75">
+                  <FolderOpen className="mb-3 size-10 opacity-70" />
+                  <p className="text-sm font-semibold">No scan loaded yet</p>
+                  <p className="mt-1 max-w-sm text-xs text-white/60">Click "Open Scan or .dcm File" above to view X-rays, scans, or DICOM slices with real window/level adjustment.</p>
+                </div>
+              )}
+            </div>
           </PanelBody>
         </Panel>
 
-        {/* OHIF / Cornerstone3D Canvas Boundary */}
-        <Panel className="min-h-[420px]">
-          <PanelBody className="flex h-full flex-col justify-center">
-            {ohifConfigured && activeStudy ? (
-              <iframe
-                title="OHIF DICOMweb Viewer"
-                src={`${env.ohifViewerUrl}?StudyInstanceUIDs=${encodeURIComponent(activeStudy.studyInstanceUid)}`}
-                className="h-[460px] w-full rounded-xl border border-border bg-black"
-              />
-            ) : (
-              <UnavailableState
-                title="OHIF / Cornerstone3D viewer not connected"
-                description={
-                  <div className="space-y-2 text-xs">
-                    <p>
-                      Set <Mono>VITE_OHIF_VIEWER_URL</Mono> and connect Orthanc DICOMweb (<Mono>QIDO-RS</Mono> / <Mono>WADO-RS</Mono>) to render pixels, MPR, and 3D volume views.
-                    </p>
-                    <p className="text-muted-foreground">
-                      Per architecture rules, AYUSETHU does not build a fake clinical canvas renderer.
-                    </p>
-                  </div>
-                }
-              />
-            )}
-          </PanelBody>
-        </Panel>
-
-        {/* DICOM Metadata & Specialist Notes */}
         <div className="space-y-4">
           <Panel>
-            <PanelHeader title="DICOM Metadata" />
-            <PanelBody className="space-y-2 text-xs">
-              {activeStudy ? (
-                <>
-                  <p><span className="text-muted-foreground">Patient Ref:</span> <Mono>{activeStudy.patientRef}</Mono></p>
-                  <p><span className="text-muted-foreground">Modality:</span> {activeStudy.modalitySummary.join(', ')}</p>
-                  <p><span className="text-muted-foreground">Body Part:</span> {activeStudy.bodyPart ?? '—'}</p>
-                  <p><span className="text-muted-foreground">Study Date:</span> {formatDate(activeStudy.studyDate)}</p>
-                  <p><span className="text-muted-foreground">Size:</span> {formatBytes(activeStudy.totalBytes)}</p>
-                  <p className="break-all"><span className="text-muted-foreground">Study UID:</span> <Mono>{activeStudy.studyInstanceUid}</Mono></p>
-                  <Badge tone={activeStudy.status === 'complete' ? 'success' : 'warning'}>{activeStudy.status}</Badge>
-                </>
-              ) : (
-                <p className="text-muted-foreground">Select a study.</p>
-              )}
+            <PanelHeader title="Window & Brightness" />
+            <PanelBody className="space-y-4 text-xs">
+              <div className="space-y-1">
+                <Label htmlFor="v-bright" className="flex items-center gap-1.5"><Sun className="size-3.5" /> Brightness ({brightness}%)</Label>
+                <input id="v-bright" type="range" min={30} max={220} value={brightness} onChange={(e) => setBrightness(Number(e.target.value))} className="w-full accent-primary" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="v-contrast" className="flex items-center gap-1.5"><Contrast className="size-3.5" /> Contrast ({contrast}%)</Label>
+                <input id="v-contrast" type="range" min={40} max={240} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-primary" />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Tip: Switch tool to <strong>Measure</strong> and click 2 points on the scan to measure pixel distance.
+              </p>
             </PanelBody>
           </Panel>
 
           <Panel>
-            <PanelHeader icon={<StickyNote />} title="Specialist Notes" />
-            <PanelBody className="space-y-3">
-              <Textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Record review observations or handoff notes…"
-              />
-              <Button
-                type="button"
-                size="sm"
-                className="w-full"
-                disabled={!notes.trim()}
-                onClick={() => {
-                  toast.info('Specialist note staged locally (backend /api/v1/studies/{id}/notes required to persist).')
-                }}
-              >
-                Save handoff note
-              </Button>
+            <PanelHeader title="Scan / DICOM Details" />
+            <PanelBody className="space-y-2 text-xs">
+              {meta ? (
+                <>
+                  <p><span className="text-muted-foreground">File:</span> {meta.filename}</p>
+                  <p><span className="text-muted-foreground">Modality:</span> {meta.modality}</p>
+                  <p><span className="text-muted-foreground">Dimensions:</span> {meta.width} × {meta.height} px</p>
+                  <p><span className="text-muted-foreground">Description:</span> {meta.studyDescription}</p>
+                  <p><span className="text-muted-foreground">Patient Ref:</span> <Mono>{meta.patientRef}</Mono></p>
+                  <p className="break-all"><span className="text-muted-foreground">Study UID:</span> <Mono>{meta.studyInstanceUid}</Mono></p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">Load an image or DICOM file to inspect metadata.</p>
+              )}
             </PanelBody>
           </Panel>
         </div>

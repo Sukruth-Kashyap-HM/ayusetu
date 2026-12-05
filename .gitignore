@@ -8,6 +8,8 @@
 # Archives & large raw media
 *.zip
 *.tar.gz
+*.npz
+data/
 
 # Python
 __pycache__/

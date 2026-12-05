@@ -1,288 +1,263 @@
 import * as React from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { BrainCircuit, FileSpreadsheet, Layers, Radio, ScanLine, ShieldAlert, Sparkles, Upload } from 'lucide-react'
-import { Panel, PanelBody, PanelHeader, Mono } from '@/components/ui/panel'
+import { Link } from 'react-router'
+import { Bot, BrainCircuit, FileDown, FileSpreadsheet, ScanLine, ShieldAlert, Sparkles, Upload } from 'lucide-react'
+import { Panel, PanelBody, PanelHeader, Mono, Progress } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { NativeSelect, Label } from '@/components/ui/input'
+import { Label } from '@/components/ui/input'
 import { Switch } from '@/components/ui/primitives'
-import { AIDisclaimer, DemoBadge, PageHeader, SourceBadge, UnavailableState } from '@/components/feedback/states'
-import { useStudies } from '@/services/queries'
+import { AIDisclaimer, PageHeader, UnavailableState } from '@/components/feedback/states'
 import { api } from '@/services/api/endpoints'
 import { describeError } from '@/services/api/client'
-import { useSessionStore } from '@/stores/session'
-import { formatBytes, formatDate } from '@/lib/utils'
-import type { AIResult, Modality, Study } from '@/types/domain'
-
-const MODEL_ROUTES = [
-  { id: 'auto', label: 'Automatic routing by modality' },
-  { id: 'cxr-pneumonia-v1', label: 'Task-specific Chest X-ray classifier (CR/DX)' },
-  { id: 'monai-ct-mr', label: 'MONAI bundle (CT / MR — matching sequence)' },
-  { id: 'medsiglip-embed', label: 'MedSigLIP 2D image-text similarity retrieval' },
-  { id: 'medgemma-2-e4b', label: 'MedGemma 2 E4B grounded metadata summary' },
-] as const
+import type { AIResult } from '@/types/domain'
+import { toast } from 'sonner'
 
 export function RadiologyPage() {
-  const [params] = useSearchParams()
-  const isDemo = useSessionStore((s) => s.isDemo)
-  const studiesQuery = useStudies()
-
-  const [localStudies, setLocalStudies] = React.useState<Study[]>([])
-  const [selectedStudyId, setSelectedStudyId] = React.useState<string>('')
-  const [selectedModel, setSelectedModel] = React.useState<string>('auto')
-  const [cxrFileName, setCxrFileName] = React.useState<string | null>(null)
-  const [showGradCam, setShowGradCam] = React.useState(false)
-  const [jobState, setJobState] = React.useState<'idle' | 'running' | 'unavailable' | 'unsupported'>('idle')
+  const [selectedFile, setSelectedFile] = React.useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = React.useState<string | null>(null)
+  const [dicomNote, setDicomNote] = React.useState<string>('')
+  const [showGradCam, setShowGradCam] = React.useState(true)
+  const [heatmapOpacity, setHeatmapOpacity] = React.useState(55)
+  const [jobState, setJobState] = React.useState<'idle' | 'running' | 'error'>('idle')
   const [jobError, setJobError] = React.useState<string | null>(null)
   const [result, setResult] = React.useState<AIResult | null>(null)
+  const [aiExplain, setAiExplain] = React.useState<string>('')
+  const [explaining, setExplaining] = React.useState(false)
+  const [savingPdf, setSavingPdf] = React.useState(false)
 
-  const allStudies = React.useMemo(
-    () => [...localStudies, ...(studiesQuery.data?.data ?? [])],
-    [localStudies, studiesQuery.data?.data],
-  )
-
-  React.useEffect(() => {
-    if (!selectedStudyId && allStudies[0]) {
-      setSelectedStudyId(allStudies[0].id)
-    }
-  }, [allStudies, selectedStudyId])
-
-  const activeStudy = allStudies.find((s) => s.id === selectedStudyId) ?? null
-
-  const onDicomImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? [])
-    if (!files.length) return
-    const totalBytes = files.reduce((acc, f) => acc + f.size, 0)
-    const form = new FormData()
-    files.forEach((f) => form.append('files', f))
-
-    try {
-      const imported = await api.studies.import(form)
-      setLocalStudies((p) => [imported, ...p])
-      setSelectedStudyId(imported.id)
-    } catch {
-      // If API is not configured and we are in demo mode, add a local synthetic staging entry.
-      const staged: Study = {
-        id: `local-study-${Date.now()}`,
-        facilityId: 'fac-local',
-        patientRef: 'LOCAL-DEID',
-        studyInstanceUid: `1.2.826.0.1.3680043.8.498.${Math.floor(10000 + Math.random() * 89999)}`,
-        modalitySummary: ['OT' as Modality],
-        studyDate: new Date().toISOString(),
-        description: `Staged local DICOM upload (${files[0]?.name ?? 'study'})`,
-        seriesCount: 1,
-        instanceCount: files.length,
-        totalBytes,
-        status: 'warnings',
-        validationWarnings: ['Staged in browser only — backend Orthanc/FastAPI ingest not connected.'],
-      }
-      setLocalStudies((p) => [staged, ...p])
-      setSelectedStudyId(staged.id)
-    }
-  }
-
-  const onCxrUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    setCxrFileName(file.name)
     setResult(null)
-    setJobState('idle')
+    setAiExplain('')
     setJobError(null)
-  }
+    setDicomNote('')
 
-  const runInference = async () => {
-    setJobError(null)
-    // Check explicit modality compatibility first (per dossier §8)
-    const activeMod = activeStudy?.modalitySummary[0]
-    if (selectedModel === 'cxr-pneumonia-v1' && !cxrFileName && activeMod !== 'DX' && activeMod !== 'CR') {
-      setJobState('unsupported')
-      setJobError(`Chest X-ray classifier cannot run on modality "${activeMod ?? 'unknown'}". Select a CR/DX radiograph.`)
+    if (file.name.toLowerCase().endsWith('.dcm') || file.type === 'application/dicom') {
+      try {
+        toast.info('Converting DICOM slice pixels cleanly…')
+        const decoded = await api.studies.previewDicom(file)
+        const dataUrl = `data:image/png;base64,${decoded.pngBase64}`
+        const res = await fetch(dataUrl)
+        const blob = await res.blob()
+        const pngFile = new File([blob], `${file.name}.png`, { type: 'image/png' })
+        setSelectedFile(pngFile)
+        setPreviewUrl(dataUrl)
+        setDicomNote(`DICOM ${decoded.modality} (${decoded.width}x${decoded.height}) · ${decoded.studyDescription}`)
+      } catch (err) {
+        toast.error(describeError(err))
+      }
       return
     }
 
+    setSelectedFile(file)
+    setPreviewUrl(URL.createObjectURL(file))
+  }
+
+  const runAnalysis = async () => {
+    if (!selectedFile) {
+      toast.error('Please upload a chest X-ray image (.png, .jpg, or .dcm).')
+      return
+    }
     setJobState('running')
+    setJobError(null)
     try {
-      const { jobId } = await api.ai.createJob({
-        task: selectedModel === 'cxr-pneumonia-v1' ? 'cxr_classification' : 'modality_routing',
-        inputRef: cxrFileName ?? activeStudy?.id ?? 'unknown',
-        modelId: selectedModel === 'auto' ? undefined : selectedModel,
-      })
-      const res = await api.ai.getJob(jobId)
+      const res = await api.cxr.analyse(selectedFile, selectedFile.name)
       setResult(res)
       setJobState('idle')
+      toast.success(res.status === 'succeeded' ? 'Chest X-ray DenseNet-121 + Grad-CAM complete.' : 'Model checkpoint missing.')
     } catch (err) {
-      setJobState('unavailable')
+      setJobState('error')
       setJobError(describeError(err))
+      toast.error(describeError(err))
     }
   }
+
+  const askSimpleExplanation = async () => {
+    if (!result) return
+    setExplaining(true)
+    try {
+      const summary = result.findings
+        .map((f) => `${f.label}: ${Math.round(((f.probability ?? f.confidence ?? 0) as number) * 100)}%`)
+        .join(', ')
+      const chat = await api.assistant.chat({
+        message: `In simple, everyday village-friendly words, explain what these chest X-ray research screening numbers mean (${summary}), remind clearly that only a real doctor can diagnose, and list 3 questions the patient can ask their doctor.`,
+        document_ids: [],
+        ai_consent_confirmed: true,
+        prefer_provider: 'groq',
+      })
+      setAiExplain(chat.reply)
+    } catch (err) {
+      toast.error(describeError(err))
+    } finally {
+      setExplaining(false)
+    }
+  }
+
+  const savePdf = async () => {
+    if (!result) return
+    setSavingPdf(true)
+    try {
+      const res = await api.ai.generatePdf({
+        title: 'AYUSETHU Chest X-Ray Screening Report',
+        input_ref: result.inputRef,
+        model_id: result.modelId,
+        model_version: result.modelVersion,
+        task_name: result.taskName,
+        findings: result.findings.map((f) => `${f.label}: ${Math.round(((f.probability ?? f.confidence ?? 0) as number) * 100)}%`),
+        quality_warnings: result.qualityWarnings,
+      })
+      toast.success(`PDF saved (${res.byteSize} bytes) to My Health Records.`)
+    } catch (err) {
+      toast.error(describeError(err))
+    } finally {
+      setSavingPdf(false)
+    }
+  }
+
+  const camArt = result?.outputArtifacts?.find((a) => a.kind === 'gradcam_heatmap_png')
+  const camUrl = camArt?.dataBase64 ? `data:${camArt.mimeType};base64,${camArt.dataBase64}` : null
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Radiology AI · Assistive Routing"
-        title="Medical-Image Analysis Workspace"
-        description="Modality identification, technical quality status, and versioned task-specific model routing. Core CareLink transfers never depend on AI availability."
-        badge={isDemo ? <DemoBadge /> : undefined}
+        eyebrow="Chest X-Ray AI · DenseNet-121 + Real Grad-CAM"
+        title="Chest X-Ray Check"
+        description="Upload a chest X-ray photo or DICOM file to run real DenseNet-121 analysis, inspect the Grad-CAM focus map, and get simple-language guidance for your doctor visit."
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/app/viewer">Open Imaging Viewer</Link>
-            </Button>
-            <Button size="sm" asChild>
-              <Link to="/app/carelink">
-                <Radio /> Send for Specialist Review
-              </Link>
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/app/viewer">Open Scan Viewer</Link>
+          </Button>
         }
       />
 
       <AIDisclaimer />
 
-      <div className="grid gap-5 lg:grid-cols-[1.1fr_1.3fr]">
-        {/* Input & Routing column */}
-        <div className="space-y-5">
-          <Panel>
-            <PanelHeader
-              icon={<Upload />}
-              title="1. Study or Radiograph Input"
-              description={params.get('mode') === 'cxr' ? 'Upload a de-identified 2D chest radiograph (CR/DX).' : 'Import de-identified DICOM or pick an indexed CT/MRI/DX study.'}
-            />
-            <PanelBody className="space-y-4">
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-muted/30 px-4 py-3 text-xs font-medium hover:border-primary/60">
-                  <ScanLine className="size-4 text-primary" aria-hidden />
-                  <span>Upload Chest X-ray</span>
-                  <input type="file" accept="image/*,.dcm" className="sr-only" onChange={onCxrUpload} />
-                </label>
+      <div className="grid gap-5 lg:grid-cols-[1.05fr_1.35fr]">
+        {/* Left: Upload & Run */}
+        <Panel>
+          <PanelHeader icon={<Upload />} title="1. Upload Chest X-Ray" description="Supports PNG, JPG, or DICOM (.dcm) chest radiographs." />
+          <PanelBody className="space-y-4">
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong bg-muted/30 p-6 text-center text-xs font-medium hover:border-primary/60">
+              <ScanLine className="size-8 text-primary" aria-hidden />
+              <span className="text-sm font-semibold">{selectedFile ? selectedFile.name : 'Choose Chest X-Ray (.png, .jpg, .dcm)'}</span>
+              <span className="text-muted-foreground">Tap to select file from computer or phone</span>
+              <input type="file" accept="image/*,.dcm,application/dicom" className="sr-only" onChange={handleFilePick} />
+            </label>
 
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-muted/30 px-4 py-3 text-xs font-medium hover:border-primary/60">
-                  <Layers className="size-4 text-secondary" aria-hidden />
-                  <span>Import DICOM files</span>
-                  <input type="file" multiple accept=".dcm,application/dicom" className="sr-only" onChange={onDicomImport} />
-                </label>
+            {dicomNote && <p className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary">{dicomNote}</p>}
+
+            {previewUrl && (
+              <div className="relative overflow-hidden rounded-2xl border border-border bg-black">
+                <img src={previewUrl} alt="Uploaded chest radiograph" className="mx-auto max-h-72 w-full object-contain" />
+                {showGradCam && camUrl && (
+                  <img
+                    src={camUrl}
+                    alt="DenseNet Grad-CAM attention map"
+                    style={{ opacity: heatmapOpacity / 100 }}
+                    className="pointer-events-none absolute inset-0 mx-auto max-h-72 h-full w-full object-contain"
+                  />
+                )}
               </div>
+            )}
 
-              {cxrFileName && (
-                <div className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-                  <span>Selected radiograph: <strong>{cxrFileName}</strong></span>
-                  <button type="button" onClick={() => setCxrFileName(null)} className="text-muted-foreground hover:text-foreground">Clear</button>
-                </div>
-              )}
-
-              <div className="space-y-2">
+            {camUrl && (
+              <div className="space-y-2 rounded-xl border border-border p-3 text-xs">
                 <div className="flex items-center justify-between">
-                  <Label>Indexed studies (CT / MRI / DX)</Label>
-                  <SourceBadge source={studiesQuery.data?.source} />
+                  <span className="font-semibold">Show AI Focus Map (Grad-CAM)</span>
+                  <Switch checked={showGradCam} onCheckedChange={setShowGradCam} aria-label="Toggle Grad-CAM heatmap" />
                 </div>
-                <div className="space-y-2">
-                  {allStudies.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => { setSelectedStudyId(st.id); setJobState('idle'); setJobError(null) }}
-                      className={`w-full rounded-xl border p-3 text-left text-xs transition ${
-                        selectedStudyId === st.id ? 'border-primary bg-primary/8' : 'border-border hover:border-border-strong'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold">{st.description}</span>
-                        <Badge tone="neutral">{st.modalitySummary.join(', ')}</Badge>
-                      </div>
-                      <p className="mt-1 text-muted-foreground">
-                        {st.seriesCount} series · {st.instanceCount} instances · {formatBytes(st.totalBytes)} · {formatDate(st.studyDate)}
-                      </p>
-                      <Mono className="mt-1 block text-[10px] text-muted-foreground/80">UID: {st.studyInstanceUid}</Mono>
-                    </button>
-                  ))}
-                </div>
+                {showGradCam && (
+                  <div className="space-y-1">
+                    <Label htmlFor="cxr-op">Heatmap strength ({heatmapOpacity}%)</Label>
+                    <input
+                      id="cxr-op"
+                      type="range"
+                      min={0}
+                      max={90}
+                      value={heatmapOpacity}
+                      onChange={(e) => setHeatmapOpacity(Number(e.target.value))}
+                      className="w-full accent-primary"
+                    />
+                  </div>
+                )}
               </div>
-            </PanelBody>
-          </Panel>
+            )}
 
-          <Panel>
-            <PanelHeader icon={<BrainCircuit />} title="2. Model Routing & Provenance" />
-            <PanelBody className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="rad-model">Task-specific model</Label>
-                <NativeSelect id="rad-model" value={selectedModel} onChange={(e) => setSelectedModel(e.target.value)}>
-                  {MODEL_ROUTES.map((m) => (
-                    <option key={m.id} value={m.id}>{m.label}</option>
-                  ))}
-                </NativeSelect>
-              </div>
+            <Button type="button" className="w-full" size="lg" disabled={!selectedFile} loading={jobState === 'running'} onClick={runAnalysis}>
+              <Sparkles /> Run Real Chest X-Ray AI Analysis
+            </Button>
+          </PanelBody>
+        </Panel>
 
-              <div className="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-                Possible pneumonia-related or CT/MRI findings are surfaced only when returned by a validated task-specific model. General language models and MedSigLIP similarity scores are never presented as diagnostic classifiers.
-              </div>
-
-              <Button type="button" className="w-full" loading={jobState === 'running'} onClick={runInference}>
-                <Sparkles /> Request Assistive Analysis
-              </Button>
-            </PanelBody>
-          </Panel>
-        </div>
-
-        {/* Output & Explainability column */}
+        {/* Right: Results, Explain Simply & PDF */}
         <Panel>
           <PanelHeader
             icon={<FileSpreadsheet />}
-            title="3. Findings, Uncertainty & Explainability"
-            description="No positive or negative clinical diagnosis is ever fabricated when inference is offline."
+            title="2. Model Scores, Heatmap & Simple Explanation"
+            description="Generated live by PyTorch DenseNet-121 trained on PneumoniaMNIST."
           />
-          <PanelBody className="space-y-4">
-            {jobState === 'unsupported' && (
-              <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-danger/40 bg-danger/10 p-4 text-xs text-danger">
-                <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <div>
-                  <p className="font-semibold">Unsupported modality for selected model</p>
-                  <p className="mt-1">{jobError}</p>
-                </div>
+          <PanelBody className="space-y-4 text-xs">
+            {jobState === 'error' && jobError && (
+              <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-danger/40 bg-danger/10 p-4 text-danger">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{jobError}</span>
               </div>
             )}
 
-            {jobState === 'unavailable' && (
+            {!result && jobState !== 'error' && (
               <UnavailableState
-                title="Inference worker unavailable"
-                description={jobError ?? 'Connect the FastAPI AI job service to run PyTorch/MONAI or chest X-ray inference. Core DICOM transfer remains unaffected.'}
-              />
-            )}
-
-            {jobState === 'idle' && !result && (
-              <UnavailableState
-                title="Awaiting model execution"
-                description="Select a study or chest X-ray and request analysis. Results will appear here only if returned by a verified inference service."
+                title="Upload a chest X-ray to start"
+                description="Choose an X-ray image or .dcm slice on the left and click Run Real Chest X-Ray AI Analysis."
               />
             )}
 
             {result && (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-border p-4">
-                  <p className="font-semibold">Possible findings</p>
-                  <ul className="mt-2 space-y-1.5">
-                    {result.findings.map((f) => (
-                      <li key={f.label} className="flex items-center justify-between">
-                        <span>{f.label}</span>
-                        {f.confidence !== undefined && <Badge tone="info">{Math.round(f.confidence * 100)}% (model score)</Badge>}
-                      </li>
-                    ))}
-                  </ul>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-sm">DenseNet-121 Research Output</span>
+                  <Badge tone={result.status === 'succeeded' ? 'success' : 'warning'}>{result.status}</Badge>
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl border border-border p-3">
-                  <div>
-                    <p className="font-semibold">Grad-CAM activation map</p>
-                    <p className="text-muted-foreground">Visualises model activations only — not proof of clinical explanation.</p>
+                <div className="space-y-3 rounded-xl border border-border p-4">
+                  {result.findings.map((f) => {
+                    const score = Math.round((((f.probability ?? f.confidence ?? 0) as number) * 100))
+                    return (
+                      <div key={f.label} className="space-y-1">
+                        <div className="flex justify-between font-medium">
+                          <span>{f.label}</span>
+                          <span className="font-mono text-primary">{score}%</span>
+                        </div>
+                        <Progress value={score} tone={score >= 50 ? 'primary' : 'info'} />
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {result.qualityWarnings.map((w) => (
+                  <p key={w} className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-warning">{w}</p>
+                ))}
+
+                <div className="rounded-xl border border-border p-3 space-y-1 text-muted-foreground">
+                  <p><strong className="text-foreground">Model:</strong> <Mono>{result.modelId} ({result.modelVersion})</Mono></p>
+                  <p><strong className="text-foreground">Input:</strong> <Mono>{result.inputRef}</Mono></p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="secondary" loading={explaining} onClick={askSimpleExplanation}>
+                    <Bot /> Explain Simply (Groq AI)
+                  </Button>
+                  <Button type="button" variant="outline" loading={savingPdf} onClick={savePdf}>
+                    <FileDown /> Save Encrypted PDF Report
+                  </Button>
+                </div>
+
+                {aiExplain && (
+                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 text-xs leading-relaxed whitespace-pre-wrap">
+                    <p className="mb-1 flex items-center gap-1.5 font-semibold text-primary"><BrainCircuit className="size-4" /> Simple Explanation for You</p>
+                    {aiExplain}
                   </div>
-                  <Switch checked={showGradCam} onCheckedChange={setShowGradCam} aria-label="Toggle Grad-CAM visualisation" />
-                </div>
-
-                <div className="rounded-xl border border-border p-3 space-y-1">
-                  <p className="font-semibold">Provenance</p>
-                  <p>Model: <Mono>{result.modelId} ({result.modelVersion})</Mono></p>
-                  <p>Preprocessing: <Mono>{result.preprocessingVersion}</Mono></p>
-                  <p>Input ref: <Mono>{result.inputRef}</Mono></p>
-                </div>
+                )}
               </div>
             )}
           </PanelBody>

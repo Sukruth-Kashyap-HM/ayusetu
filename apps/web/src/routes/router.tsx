@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createBrowserRouter, Link } from 'react-router'
+import { createBrowserRouter, Link, Navigate } from 'react-router'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Skeleton } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
@@ -12,13 +12,9 @@ const DashboardPage = React.lazy(() => import('@/features/dashboard/DashboardPag
 const WoundLensPage = React.lazy(() => import('@/features/woundlens/WoundLensPage').then((m) => ({ default: m.WoundLensPage })))
 const RadiologyPage = React.lazy(() => import('@/features/radiology/RadiologyPage').then((m) => ({ default: m.RadiologyPage })))
 const ImagingViewerPage = React.lazy(() => import('@/features/imaging/ImagingViewerPage').then((m) => ({ default: m.ImagingViewerPage })))
-const CareLinkPage = React.lazy(() => import('@/features/carelink/CareLinkPage').then((m) => ({ default: m.CareLinkPage })))
 const HealthBridgePage = React.lazy(() => import('@/features/healthbridge/HealthBridgePage').then((m) => ({ default: m.HealthBridgePage })))
 const AssistantPage = React.lazy(() => import('@/features/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage })))
 const SchemeBridgePage = React.lazy(() => import('@/features/schemebridge/SchemeBridgePage').then((m) => ({ default: m.SchemeBridgePage })))
-const CommunityCarePage = React.lazy(() => import('@/features/communitycare/CommunityCarePage').then((m) => ({ default: m.CommunityCarePage })))
-const ClinicianWorkspacePage = React.lazy(() => import('@/features/clinician/ClinicianWorkspacePage').then((m) => ({ default: m.ClinicianWorkspacePage })))
-const FacilityWorkspacePage = React.lazy(() => import('@/features/clinician/FacilityWorkspacePage').then((m) => ({ default: m.FacilityWorkspacePage })))
 const SpecialistsPage = React.lazy(() => import('@/features/clinician/SpecialistsPage').then((m) => ({ default: m.SpecialistsPage })))
 const MobileCameraPairPage = React.lazy(() => import('@/features/carelink/MobileCameraPairPage').then((m) => ({ default: m.MobileCameraPairPage })))
 const LegalPage = React.lazy(() => import('@/features/legal/LegalPages').then((m) => ({ default: m.LegalPage })))
@@ -46,12 +42,12 @@ function withSuspense(node: React.ReactNode) {
 function NotFoundPage() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-4 text-center text-foreground">
-      <p className="eyebrow">404 · Route not found</p>
+      <p className="eyebrow">404 · Page not found</p>
       <h1 className="font-display text-3xl font-semibold">Page not found</h1>
-      <p className="max-w-md text-sm text-muted-foreground">The requested AYUSETHU route does not exist or requires sign-in.</p>
+      <p className="max-w-md text-sm text-muted-foreground">The requested AYUSETHU page does not exist.</p>
       <div className="flex gap-3">
         <Button variant="outline" asChild>
-          <Link to="/">Landing page</Link>
+          <Link to="/">Home</Link>
         </Button>
         <Button asChild>
           <Link to="/app">Open Dashboard</Link>
@@ -65,6 +61,8 @@ export const router = createBrowserRouter([
   { path: '/', element: withSuspense(<LandingPage />) },
   { path: '/auth/login', element: withSuspense(<AuthPage />) },
   { path: '/auth/signup', element: withSuspense(<AuthPage />) },
+  { path: '/login', element: <Navigate to="/auth/login" replace /> },
+  { path: '/signup', element: <Navigate to="/auth/signup" replace /> },
   { path: '/auth/verify-otp', element: withSuspense(<VerifyOtpPage />) },
   { path: '/auth/forgot-password', element: withSuspense(<ForgotPasswordPage />) },
   {
@@ -76,12 +74,8 @@ export const router = createBrowserRouter([
       { path: 'radiology', element: withSuspense(<RadiologyPage />) },
       { path: 'viewer', element: withSuspense(<ImagingViewerPage />) },
       { path: 'assistant', element: withSuspense(<AssistantPage />) },
-      { path: 'carelink', element: withSuspense(<CareLinkPage />) },
       { path: 'healthbridge', element: withSuspense(<HealthBridgePage />) },
       { path: 'schemebridge', element: withSuspense(<SchemeBridgePage />) },
-      { path: 'communitycare', element: withSuspense(<CommunityCarePage />) },
-      { path: 'clinician', element: withSuspense(<ClinicianWorkspacePage />) },
-      { path: 'facility', element: withSuspense(<FacilityWorkspacePage />) },
       { path: 'specialists', element: withSuspense(<SpecialistsPage />) },
       { path: 'privacy', element: withSuspense(<PrivacySecurityPage />) },
       { path: 'appointments', element: withSuspense(<AppointmentsPage />) },
@@ -89,6 +83,11 @@ export const router = createBrowserRouter([
       { path: 'notifications', element: withSuspense(<NotificationsPage />) },
       { path: 'profile', element: withSuspense(<ProfilePage />) },
       { path: 'settings', element: withSuspense(<SettingsPage />) },
+      // Simplified redirect routes for retired modules
+      { path: 'carelink', element: <Navigate to="/app" replace /> },
+      { path: 'communitycare', element: <Navigate to="/app/appointments" replace /> },
+      { path: 'clinician', element: <Navigate to="/app" replace /> },
+      { path: 'facility', element: <Navigate to="/app" replace /> },
     ],
   },
   { path: '/camera-pair/:token', element: withSuspense(<MobileCameraPairPage />) },

@@ -144,7 +144,15 @@ export interface AIFinding {
   label: string
   /** Only present where the model supports calibrated output. */
   confidence?: number
+  probability?: number
   uncertainty?: string
+}
+
+export interface AIArtifact {
+  kind: 'mask' | 'heatmap' | 'report' | 'overlay' | 'segmentation_mask_png' | 'gradcam_heatmap_png'
+  url?: string
+  mimeType?: string
+  dataBase64?: string
 }
 
 export interface AIResult {
@@ -157,11 +165,11 @@ export interface AIResult {
   timestamp: ISODate
   status: AIJobStatus
   findings: AIFinding[]
-  outputArtifacts: { kind: 'mask' | 'heatmap' | 'report' | 'overlay'; url: string }[]
+  outputArtifacts: AIArtifact[]
   qualityWarnings: string[]
   /** e.g. "AI-assisted research output - requires qualified professional review" */
   disclaimer: string
-  measurements?: { visibleAreaCm2?: number; scaleReferenceDetected?: boolean }
+  measurements?: { visibleAreaCm2?: number; scaleReferenceDetected?: boolean; maskCoveragePercent?: number | null }
 }
 
 /* ---------------- WoundLens ---------------- */

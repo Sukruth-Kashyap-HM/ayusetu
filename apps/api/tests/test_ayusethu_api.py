@@ -195,6 +195,10 @@ def test_dicom_import_and_carelink_chunk_resume_verify_ack(client: TestClient):
     study_id = st.json()["id"]
     assert st.json()["modalitySummary"] == ["CR"]
 
+    # Real DICOM pixel preview extraction
+    prev = client.post("/api/v1/studies/preview-dicom", headers={"Authorization": f"Bearer {tok}"}, files={"file": ("cxr.dcm", dcm_bytes, "application/dicom")})
+    assert prev.status_code == 200 and prev.json()["modality"] == "CR" and len(prev.json()["pngBase64"]) > 40
+
     # CareLink manifest -> chunk 0 -> corrupt chunk 1 rejected -> resume -> upload chunk 1 -> verify -> acknowledge
     chunk0 = dcm_bytes[: len(dcm_bytes) // 2]
     chunk1 = dcm_bytes[len(dcm_bytes) // 2 :]

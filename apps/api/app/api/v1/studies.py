@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import base64
 import io
 import json
 from datetime import datetime, timezone
 
+import cv2
+import numpy as np
 import pydicom
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -128,3 +131,46 @@ def get_study(study_id: str, ctx: AuthContext = Depends(get_current_auth), db: S
         record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="study.read_denied", resource_type="study", resource_id=study_id, outcome="denied", request_id=ctx.request_id)
         raise HTTPException(status_code=403, detail="Cross-user / cross-facility study access denied.")
     return _study_to_dict(st)
+
+
+@router.post("/preview-dicom")
+async def preview_dicom_slice(file: UploadFile = File(...), ctx: AuthContext = Depends(get_current_auth)):
+    """Extract normalized 8-bit PNG pixels + DICOM metadata from an uploaded .dcm slice."""
+    raw = await file.read()
+    try:
+        ds = pydicom.dcmread(io.BytesIO(raw), force=True)
+        arr = ds.pixel_array.astype(np.float32)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Unable to decode DICOM pixel data: {exc}")
+
+    # Handle multi-frame / RGB safely by choosing middle slice when 3D grayscale
+    if arr.ndim == 3 and arr.shape[-1] not in {3, 4}:
+        arr = arr[arr.shape[0] // 2]
+    slope = float(getattr(ds, "RescaleSlope", 1.0) or 1.0)
+    intercept = float(getattr(ds, "RescaleIntercept", 0.0) or 0.0)
+    arr = arr * slope + intercept
+
+    lo, hi = float(np.percentile(arr, 1)), float(np.percentile(arr, 99))
+    if hi <= lo:
+        lo, hi = float(arr.min()), float(arr.max())
+    scaled = np.clip((arr - lo) / max(1e-5, hi - lo), 0.0, 1.0) * 255.0
+    if str(getattr(ds, "PhotometricInterpretation", "")) == "MONOCHROME1":
+        scaled = 255.0 - scaled
+    u8 = scaled.astype(np.uint8)
+    ok, png_buf = cv2.imencode(".png", u8)
+    if not ok:
+        raise HTTPException(status_code=500, detail="Failed to encode DICOM preview PNG.")
+
+    h, w = u8.shape[:2]
+    return {
+        "filename": file.filename or "slice.dcm",
+        "pngBase64": base64.b64encode(png_buf.tobytes()).decode("ascii"),
+        "width": w,
+        "height": h,
+        "modality": str(getattr(ds, "Modality", "OT") or "OT"),
+        "studyDescription": str(getattr(ds, "StudyDescription", "DICOM Slice") or "DICOM Slice"),
+        "seriesDescription": str(getattr(ds, "SeriesDescription", "") or ""),
+        "bodyPart": str(getattr(ds, "BodyPartExamined", "") or ""),
+        "studyInstanceUid": str(getattr(ds, "StudyInstanceUID", "") or ""),
+        "patientRef": str(getattr(ds, "PatientID", "PSEUDO") or "PSEUDO")[:32],
+    }

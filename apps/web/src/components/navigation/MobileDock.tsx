@@ -1,18 +1,13 @@
 import * as React from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { FolderHeart, Home, Plus, Radio, UserRound } from 'lucide-react'
+import { FolderHeart, Home, Plus, Stethoscope, UserRound } from 'lucide-react'
 import { SCAN_SHEET_ACTIONS } from './nav-items'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { springSnappy } from '@/animations/presets'
 
-/**
- * Floating pill-shaped mobile navigation dock (inspired by the floating-button
- * bottom nav reference). Active destination lifts into a glowing Aurora Cyan
- * circle above the glass pill; central Scan action opens the capture bottom sheet.
- */
 export function MobileDock() {
   const t = useT()
   const location = useLocation()
@@ -23,7 +18,7 @@ export function MobileDock() {
     { id: 'home', to: '/app', label: t('dock.home'), icon: Home, match: (p: string) => p === '/app' },
     { id: 'records', to: '/app/healthbridge', label: t('dock.records'), icon: FolderHeart, match: (p: string) => p.startsWith('/app/healthbridge') },
     { id: 'scan', to: '#scan', label: t('dock.scan'), icon: Plus, match: () => scanOpen },
-    { id: 'carelink', to: '/app/carelink', label: t('dock.carelink'), icon: Radio, match: (p: string) => p.startsWith('/app/carelink') },
+    { id: 'doctors', to: '/app/specialists', label: 'Doctors', icon: Stethoscope, match: (p: string) => p.startsWith('/app/specialists') },
     { id: 'profile', to: '/app/profile', label: t('dock.profile'), icon: UserRound, match: (p: string) => p.startsWith('/app/profile') },
   ] as const
 
@@ -59,7 +54,7 @@ export function MobileDock() {
                   className={cn(
                     'relative z-10 grid size-10 place-items-center rounded-full transition-colors',
                     active
-                      ? 'bg-aurora text-obsidian shadow-[0_0_24px_rgba(55,216,197,0.65)] ring-4 ring-background'
+                      ? 'bg-primary text-primary-foreground shadow-lg ring-4 ring-background'
                       : isScan
                         ? 'bg-primary/20 text-primary ring-1 ring-primary/40'
                         : 'text-muted-foreground',
@@ -101,29 +96,28 @@ export function MobileDock() {
         </div>
       </nav>
 
-      {/* Scan & Upload bottom sheet */}
       <Dialog open={scanOpen} onOpenChange={setScanOpen}>
-        <DialogContent side="bottom" title="Scan or Upload" description="Choose an imaging, wound photo, or medical document workflow.">
-          <div className="space-y-2">
-            {SCAN_SHEET_ACTIONS.map((action) => {
-              const Icon = action.icon
+        <DialogContent title="Quick Check or Scan" description="Choose what you want to check or upload right now.">
+          <div className="space-y-2.5">
+            {SCAN_SHEET_ACTIONS.map((act) => {
+              const Icon = act.icon
               return (
                 <button
-                  key={action.to}
+                  key={act.to}
                   type="button"
                   onClick={() => {
                     setScanOpen(false)
-                    navigate(action.to)
+                    navigate(act.to)
                   }}
-                  className="flex w-full items-center gap-3.5 rounded-2xl border border-border bg-background/60 p-3.5 text-left transition hover:border-primary/40 hover:bg-primary/5"
+                  className="flex w-full items-center gap-3.5 rounded-2xl border border-border bg-muted/40 p-3.5 text-left transition hover:border-primary/50 hover:bg-muted"
                 >
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  <div>
-                    <p className="text-sm font-semibold">{action.title}</p>
-                    <p className="text-xs text-muted-foreground">{action.subtitle}</p>
-                  </div>
+                  <span>
+                    <span className="block text-sm font-semibold">{act.title}</span>
+                    <span className="block text-xs text-muted-foreground">{act.subtitle}</span>
+                  </span>
                 </button>
               )
             })}

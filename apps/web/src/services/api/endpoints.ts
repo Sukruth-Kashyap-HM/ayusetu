@@ -159,6 +159,35 @@ export const api = {
     list: (o?: Sig) => apiRequest<Study[]>('/api/v1/studies', o),
     import: (form: FormData, o?: Sig) => apiRequest<Study>('/api/v1/studies/import', { method: 'POST', body: form, timeoutMs: 120_000, ...o }),
     get: (id: UUID, o?: Sig) => apiRequest<Study>(`/api/v1/studies/${encodeURIComponent(id)}`, o),
+    previewDicom: (file: File, o?: Sig) => {
+      const form = new FormData()
+      form.append('file', file)
+      return apiRequest<{
+        filename: string
+        pngBase64: string
+        width: number
+        height: number
+        modality: string
+        studyDescription: string
+        seriesDescription: string
+        bodyPart: string
+        studyInstanceUid: string
+        patientRef: string
+      }>('/api/v1/studies/preview-dicom', { method: 'POST', body: form, timeoutMs: 60_000, ...o })
+    },
+  },
+  cxr: {
+    analyse: (file: File, studyRef?: string, o?: Sig) => {
+      const form = new FormData()
+      form.append('file', file)
+      if (studyRef) form.append('study_ref', studyRef)
+      return apiRequest<AIResult & { outputArtifacts?: { kind: string; mimeType: string; dataBase64: string }[] }>('/api/v1/cxr/analyse', {
+        method: 'POST',
+        body: form,
+        timeoutMs: 60_000,
+        ...o,
+      })
+    },
   },
   transfers: {
     iceConfig: (o?: Sig) =>
@@ -225,7 +254,7 @@ export const api = {
         '/api/v1/ai/prescription-extract',
         { method: 'POST', body: form, timeoutMs: 45_000, ...o },
       ),
-    generatePdf: (body: { title?: string; input_ref: string; findings?: string[]; quality_warnings?: string[] }) =>
+    generatePdf: (body: { title?: string; input_ref: string; model_id?: string; model_version?: string; task_name?: string; findings?: string[]; quality_warnings?: string[] }) =>
       apiRequest<{ documentId: string; pdfBase64: string; byteSize: number }>('/api/v1/reports/pdf', { method: 'POST', body }),
   },
   wound: {

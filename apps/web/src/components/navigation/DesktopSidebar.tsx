@@ -1,19 +1,19 @@
 import * as React from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { ChevronLeft, ChevronRight, LogOut, Search, Wifi, WifiOff } from 'lucide-react'
+import { Bell, ChevronLeft, ChevronRight, Globe, LogOut, Search, Wifi, WifiOff } from 'lucide-react'
 import { NAV_GROUPS, SCAN_SHEET_ACTIONS } from './nav-items'
 import { Logo } from '@/components/glass/logo'
-import { ThemeCycleButton } from '@/components/glass/theme-toggle'
+import { GlassThemeSwitch, ThemeCycleButton } from '@/components/glass/theme-toggle'
 import { Tooltip } from '@/components/ui/primitives'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { Input, NativeSelect } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/panel'
-import { useUiStore } from '@/stores/ui'
+import { LOCALE_LABELS, useT } from '@/lib/i18n'
+import { useUiStore, type Locale } from '@/stores/ui'
 import { useSessionStore } from '@/stores/session'
 import { useConnectivityStore } from '@/stores/connectivity'
 import { useNotifications } from '@/services/queries'
-import { useT } from '@/lib/i18n'
 import { cn, initials } from '@/lib/utils'
 import { springSnappy, springSmooth } from '@/animations/presets'
 import { signOutFirebase } from '@/services/auth/firebase'
@@ -23,6 +23,8 @@ import { isApiConfigured } from '@/lib/env'
 export function DesktopSidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
+  const locale = useUiStore((s) => s.locale)
+  const setLocale = useUiStore((s) => s.setLocale)
   const user = useSessionStore((s) => s.user)
   const signOut = useSessionStore((s) => s.signOut)
   const online = useConnectivityStore((s) => s.online)
@@ -82,13 +84,13 @@ export function DesktopSidebar() {
       <motion.aside
         aria-label="Primary application sidebar"
         initial={false}
-        animate={{ width: collapsed ? 76 : 264 }}
+        animate={{ width: collapsed ? 76 : 268 }}
         transition={springSmooth}
         className="glass-strong sticky top-3 z-30 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col rounded-[1.5rem] p-3 md:flex"
       >
         {/* Top brand + collapse button */}
         <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between px-1')}>
-          <NavLink to="/" className="rounded-xl focus-visible:outline-none">
+          <NavLink to="/app" className="rounded-xl focus-visible:outline-none">
             <Logo compact={collapsed} />
           </NavLink>
           {!collapsed && (
@@ -114,7 +116,7 @@ export function DesktopSidebar() {
           </button>
         )}
 
-        {/* Search / Command bar */}
+        {/* Quick search */}
         <div className="mt-3">
           <Tooltip content="Quick search (Ctrl+K)" disabled={!collapsed}>
             <button
@@ -147,9 +149,7 @@ export function DesktopSidebar() {
                   const Icon = item.icon
                   const label = t(item.key)
                   const active = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
-                  const showDot =
-                    (item.to === '/app/notifications' && unreadCount > 0) ||
-                    (item.to === '/app/carelink' && queued > 0)
+                  const showDot = item.to === '/app/notifications' && unreadCount > 0
 
                   return (
                     <li key={item.to}>
@@ -178,7 +178,7 @@ export function DesktopSidebar() {
                           {showDot && (
                             <span
                               className={cn(
-                                'relative z-10 ml-auto size-2 rounded-full bg-aurora',
+                                'relative z-10 ml-auto size-2 rounded-full bg-primary',
                                 collapsed && 'absolute right-2 top-2 ml-0',
                               )}
                               aria-hidden
@@ -194,43 +194,83 @@ export function DesktopSidebar() {
           ))}
         </nav>
 
-        {/* Bottom status, theme, user profile */}
+        {/* Bottom controls moved from deleted upper bar into sidebar */}
         <div className="mt-3 space-y-2 border-t border-border pt-3">
-          <Tooltip content={`${connLabel}${queued ? ` · ${queued} queued` : ''}`} disabled={!collapsed}>
-            <div
-              className={cn(
-                'flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-medium',
-                collapsed && 'justify-center px-0',
-                !online ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success',
-              )}
-            >
-              {online ? <Wifi className="size-3.5 shrink-0" aria-hidden /> : <WifiOff className="size-3.5 shrink-0" aria-hidden />}
-              {!collapsed && (
-                <span className="truncate">
-                  {connLabel}
-                  {queued > 0 ? ` · ${queued} queued` : ''}
-                </span>
-              )}
-            </div>
-          </Tooltip>
-
-          <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between')}>
-            <Tooltip content={t('common.theme')} disabled={!collapsed}>
-              <div>
-                <ThemeCycleButton expanded={!collapsed} />
+          {/* Status & quick notifications */}
+          <div className={cn('flex items-center gap-1.5', collapsed ? 'justify-center' : 'justify-between')}>
+            <Tooltip content={`${connLabel}${queued ? ` · ${queued} queued` : ''}`} disabled={!collapsed}>
+              <div
+                className={cn(
+                  'flex flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-medium',
+                  collapsed && 'justify-center px-0 flex-none w-9',
+                  !online ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success',
+                )}
+              >
+                {online ? <Wifi className="size-3.5 shrink-0" aria-hidden /> : <WifiOff className="size-3.5 shrink-0" aria-hidden />}
+                {!collapsed && <span className="truncate">{connLabel}</span>}
               </div>
             </Tooltip>
+            {!collapsed && (
+              <NavLink
+                to="/app/notifications"
+                aria-label="Notifications"
+                className="relative grid size-8 shrink-0 place-items-center rounded-xl border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                <Bell className="size-3.5" />
+                {unreadCount > 0 && <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary" />}
+              </NavLink>
+            )}
           </div>
 
-          <div className={cn('flex items-center gap-2.5 rounded-xl bg-muted/40 p-2', collapsed && 'justify-center p-1.5')}>
-            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/20 font-display text-xs font-semibold text-primary">
-              {initials(user?.displayName || 'RR')}
+          {/* Language selector in sidebar */}
+          {!collapsed && (
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-background/40 px-2.5 py-1">
+              <Globe className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              <NativeSelect
+                aria-label="Language"
+                value={locale}
+                onChange={(e) => setLocale(e.target.value as Locale)}
+                className="h-7 border-0 bg-transparent px-1 py-0 text-xs focus-visible:ring-0"
+              >
+                {(Object.keys(LOCALE_LABELS) as Locale[]).map((code) => (
+                  <option key={code} value={code}>
+                    {LOCALE_LABELS[code]}
+                  </option>
+                ))}
+              </NativeSelect>
             </div>
-            {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold">{user?.displayName || 'Guest'}</p>
-                <p className="truncate font-mono text-[10px] uppercase text-muted-foreground">{user?.roles[0] ?? 'patient'}</p>
+          )}
+
+          {/* Theme control in sidebar */}
+          <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between')}>
+            {collapsed ? (
+              <Tooltip content={t('common.theme')}>
+                <div>
+                  <ThemeCycleButton />
+                </div>
+              </Tooltip>
+            ) : (
+              <div className="flex w-full items-center justify-between px-1">
+                <span className="text-[11px] font-medium text-muted-foreground">{t('common.theme')}</span>
+                <GlassThemeSwitch />
               </div>
+            )}
+          </div>
+
+          {/* Profile & sign out */}
+          <div className={cn('flex items-center gap-2.5 rounded-xl bg-muted/40 p-2', collapsed && 'justify-center p-1.5')}>
+            <NavLink
+              to="/app/profile"
+              className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/20 font-display text-xs font-semibold text-primary hover:opacity-90"
+              title="Open Profile"
+            >
+              {initials(user?.displayName || 'AY')}
+            </NavLink>
+            {!collapsed && (
+              <NavLink to="/app/profile" className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold hover:underline">{user?.displayName || 'Guest'}</p>
+                <p className="truncate font-mono text-[10px] uppercase text-muted-foreground">{user?.roles[0] ?? 'patient'}</p>
+              </NavLink>
             )}
             {!collapsed && (
               <button
@@ -248,12 +288,12 @@ export function DesktopSidebar() {
 
       {/* Command quick-jump dialog */}
       <Dialog open={cmdOpen} onOpenChange={setCmdOpen}>
-        <DialogContent title="Quick Navigation" description="Jump to any AYUSETHU module or capture workflow.">
+        <DialogContent title="Quick Navigation" description="Jump to any AYUSETHU health tool or record.">
           <Input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter modules (e.g. CareLink, WoundLens, SchemeBridge)…"
+            placeholder="Search (e.g. Wound Check, Chest X-Ray, Schemes)…"
           />
           <div className="mt-3 max-h-64 space-y-1 overflow-y-auto scrollbar-thin">
             {filteredCmd.map((it) => {
@@ -277,12 +317,12 @@ export function DesktopSidebar() {
                 </button>
               )
             })}
-            {filteredCmd.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">No matching module.</p>}
+            {filteredCmd.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">No matching tool.</p>}
           </div>
           <div className="mt-4 border-t border-border pt-3">
-            <p className="eyebrow mb-2 text-[10px]">Quick capture</p>
+            <p className="eyebrow mb-2 text-[10px]">Quick check</p>
             <div className="flex flex-wrap gap-1.5">
-              {SCAN_SHEET_ACTIONS.slice(0, 3).map((act) => (
+              {SCAN_SHEET_ACTIONS.map((act) => (
                 <button
                   key={act.to}
                   type="button"

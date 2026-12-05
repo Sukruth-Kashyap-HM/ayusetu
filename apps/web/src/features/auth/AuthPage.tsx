@@ -92,6 +92,13 @@ export function AuthPage() {
   const onLogin = async (values: LoginValues) => {
     setAuthError(null)
     try {
+      if (isApiConfigured) {
+        const res = await api.auth.login({ email: values.email, password: values.password })
+        setUser(res.user, { accessToken: res.accessToken, isDemo: false })
+        navigate('/app')
+        return
+      }
+
       if (isFirebaseConfigured) {
         const fbUser = await signInWithEmail(values.email, values.password)
         const idToken = await fbUser.getIdToken()
@@ -111,14 +118,7 @@ export function AuthPage() {
         return
       }
 
-      if (isApiConfigured) {
-        const res = await api.auth.login({ email: values.email, password: values.password })
-        setUser(res.user, { accessToken: res.accessToken, isDemo: false })
-        navigate('/app')
-        return
-      }
-
-      setAuthError('Neither Firebase Authentication nor AYUSETHU backend API is configured.')
+      setAuthError('Neither AYUSETHU backend API nor Firebase Authentication is configured.')
     } catch (err) {
       setAuthError(describeError(err))
     }
@@ -150,6 +150,21 @@ export function AuthPage() {
   const onSignup = async (values: SignupValues) => {
     setAuthError(null)
     try {
+      if (isApiConfigured) {
+        const res = await api.auth.signup({
+          full_name: values.fullName,
+          email: values.email,
+          password: values.password,
+          requested_role: values.role,
+          accept_terms: true,
+          accept_privacy: true,
+          ai_consent: Boolean(values.aiConsent),
+        })
+        setUser(res.user, { accessToken: res.accessToken, isDemo: false })
+        navigate('/app')
+        return
+      }
+
       if (isFirebaseConfigured) {
         const fbUser = await signUpWithEmail({ email: values.email, password: values.password, displayName: values.fullName })
         const idToken = await fbUser.getIdToken()
@@ -170,22 +185,7 @@ export function AuthPage() {
         return
       }
 
-      if (isApiConfigured) {
-        const res = await api.auth.signup({
-          full_name: values.fullName,
-          email: values.email,
-          password: values.password,
-          requested_role: values.role,
-          accept_terms: true,
-          accept_privacy: true,
-          ai_consent: Boolean(values.aiConsent),
-        })
-        setUser(res.user, { accessToken: res.accessToken, isDemo: false })
-        navigate('/app')
-        return
-      }
-
-      setAuthError('Neither Firebase Authentication nor AYUSETHU backend API is configured.')
+      setAuthError('Neither AYUSETHU backend API nor Firebase Authentication is configured.')
     } catch (err) {
       setAuthError(describeError(err))
     }
