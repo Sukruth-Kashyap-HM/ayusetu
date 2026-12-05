@@ -11,9 +11,13 @@ settings = get_settings()
 db_url = settings.effective_database_url
 is_sqlite = db_url.startswith("sqlite")
 
+connect_args: dict = {"check_same_thread": False} if is_sqlite else {}
+if not is_sqlite and settings.DATABASE_HOSTADDR:
+    connect_args["hostaddr"] = settings.DATABASE_HOSTADDR
+
 engine = create_engine(
     db_url,
-    connect_args={"check_same_thread": False} if is_sqlite else {},
+    connect_args=connect_args,
     pool_pre_ping=True,
     future=True,
 )

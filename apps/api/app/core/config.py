@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import os
 import secrets
 from functools import lru_cache
@@ -29,8 +30,10 @@ class Settings(BaseSettings):
     APP_SECRET_KEY: str = ""
     CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:4173,http://localhost:4173"
     CORS_ALLOW_PRIVATE_LAN_DEV: bool = True
+    CORS_ALLOW_LAN_PRIVATE_ORIGINS: bool = True
 
     DATABASE_URL: str = ""
+    DATABASE_HOSTADDR: str = ""
     DATABASE_MIGRATION_URL: str = ""
 
     REDIS_URL: str = ""
@@ -47,6 +50,7 @@ class Settings(BaseSettings):
     FIREBASE_CLIENT_EMAIL: str = ""
     FIREBASE_PRIVATE_KEY: str = ""
     GOOGLE_APPLICATION_CREDENTIALS: str = ""
+    CLERK_SECRET_KEY: str = ""
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
@@ -88,6 +92,7 @@ class Settings(BaseSettings):
     GROQ_VISION_MODEL: str = "llama-3.2-11b-vision-preview"
 
     GEMINI_API_KEY: str = ""
+    GOOGLE_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"
 
     HF_TOKEN: str = ""
@@ -113,14 +118,17 @@ class Settings(BaseSettings):
     @property
     def lan_cors_regex(self) -> str | None:
         """Allow private RFC1918 LAN HTTP/HTTPS origins strictly during local development."""
-        if self.APP_ENV == "development" and self.CORS_ALLOW_PRIVATE_LAN_DEV:
+        if self.APP_ENV == "development" and (self.CORS_ALLOW_PRIVATE_LAN_DEV or self.CORS_ALLOW_LAN_PRIVATE_ORIGINS):
             return r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$"
         return None
 
     @property
     def effective_database_url(self) -> str:
         if self.DATABASE_URL:
-            return self.DATABASE_URL
+            url = self.DATABASE_URL.strip()
+            if url.startswith("postgresql://") and importlib.util.find_spec("psycopg") and not importlib.util.find_spec("psycopg2"):
+                return "postgresql+psycopg://" + url[len("postgresql://") :]
+            return url
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{(DATA_DIR / 'ayusethu.db').as_posix()}"
 
@@ -171,8 +179,12 @@ class Settings(BaseSettings):
         return bool(self.GROQ_API_KEY)
 
     @property
+    def effective_gemini_api_key(self) -> str:
+        return self.GEMINI_API_KEY or self.GOOGLE_API_KEY
+
+    @property
     def gemini_configured(self) -> bool:
-        return bool(self.GEMINI_API_KEY)
+        return bool(self.effective_gemini_api_key)
 
     @property
     def orthanc_url(self) -> str:

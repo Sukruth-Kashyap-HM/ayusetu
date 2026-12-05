@@ -18,9 +18,12 @@ API_ROOT = Path(__file__).resolve().parents[1]
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
-# Isolate test DB & vault in tmp before importing app
+# Isolate test DB & offline provider defaults before importing app
 (API_ROOT / "data").mkdir(parents=True, exist_ok=True)
 os.environ["DATABASE_URL"] = f"sqlite:///{(API_ROOT / 'data' / 'test_ayusethu.db').as_posix()}"
+os.environ["SMTP_HOST"] = ""
+os.environ["GROQ_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 
 from app.core.ephemeral_chat import ephemeral_chat_store
 from app.db.session import Base, engine

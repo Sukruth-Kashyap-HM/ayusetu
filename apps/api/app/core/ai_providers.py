@@ -156,7 +156,7 @@ async def call_gemini(
             **({"responseMimeType": "application/json"} if json_mode else {}),
         },
     }
-    url = f"{GEMINI_API_BASE}/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+    url = f"{GEMINI_API_BASE}/{settings.GEMINI_MODEL}:generateContent?key={settings.effective_gemini_api_key}"
     async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
         try:
             resp = await _post_with_retry(client, url, headers={"Content-Type": "application/json"}, json_body=payload)

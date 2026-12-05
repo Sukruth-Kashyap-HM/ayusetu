@@ -22,8 +22,10 @@ const schema = z.object({
 const parsed = schema.safeParse(import.meta.env)
 const raw = parsed.success ? parsed.data : {}
 
-function isLoopbackHost(host: string): boolean {
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+function isLoopbackOrPrivateLanHost(host: string): boolean {
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)) return true
+  return false
 }
 
 function resolveRuntimeApiBaseUrl(): string {
@@ -36,13 +38,14 @@ function resolveRuntimeApiBaseUrl(): string {
   const configured = (raw.VITE_API_BASE_URL || '').replace(/\/$/, '')
   if (!configured) return ''
 
-  // CRITICAL: When accessed from a mobile phone over LAN (e.g. http://192.168.1.15:4173),
-  // 127.0.0.1 / localhost on the phone refers to the phone itself, not the laptop backend.
+  // In development on laptop or phone over Wi-Fi LAN, align local/RFC1918 API host with
+  // the browser's active hostname so stale DHCP IPs or 127.0.0.1 never fail on remote devices.
   try {
-    if (typeof window !== 'undefined' && window.location.hostname && !isLoopbackHost(window.location.hostname)) {
+    if (typeof window !== 'undefined' && window.location.hostname) {
       const u = new URL(configured)
-      if (isLoopbackHost(u.hostname)) {
-        u.hostname = window.location.hostname
+      const browserHost = window.location.hostname
+      if (isLoopbackOrPrivateLanHost(u.hostname) && isLoopbackOrPrivateLanHost(browserHost)) {
+        u.hostname = browserHost
         if (window.location.protocol === 'https:' && u.protocol === 'http:') {
           u.protocol = 'https:'
         }
@@ -65,9 +68,12 @@ export function getWsBaseUrl(): string {
   if (configuredWs) {
     try {
       const u = new URL(configuredWs)
-      if (typeof window !== 'undefined' && window.location.hostname && !isLoopbackHost(window.location.hostname) && isLoopbackHost(u.hostname)) {
-        u.hostname = window.location.hostname
-        u.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      if (typeof window !== 'undefined' && window.location.hostname) {
+        const browserHost = window.location.hostname
+        if (isLoopbackOrPrivateLanHost(u.hostname) && isLoopbackOrPrivateLanHost(browserHost)) {
+          u.hostname = browserHost
+          u.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        }
       }
       return u.toString().replace(/\/$/, '')
     } catch {

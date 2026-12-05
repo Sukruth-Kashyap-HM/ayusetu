@@ -172,10 +172,10 @@ def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
             ok = verify_totp_code(secret_b32, body.totp_code)
         if not ok:
             # Check single-use backup codes
-            unused_codes = db.query(MfaBackupCode).filter(MfaBackupCode.user_id == user.id, MfaBackupCode.used_at.is_(None)).all()
+            unused_codes = db.query(MfaBackupCode).filter(MfaBackupCode.user_id == user.id, MfaBackupCode.consumed_at.is_(None)).all()
             for bc in unused_codes:
                 if verify_backup_code(user.id, body.totp_code, bc.code_hmac):
-                    bc.used_at = datetime.now(timezone.utc)
+                    bc.consumed_at = datetime.now(timezone.utc)
                     ok = True
                     break
         if not ok:
@@ -384,10 +384,10 @@ def verify_totp_enrollment(body: TotpVerifyBody, ctx: AuthContext = Depends(get_
 
 @router.post("/mfa/backup-codes/verify")
 def verify_backup_code_endpoint(body: TotpVerifyBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
-    rows = db.query(MfaBackupCode).filter(MfaBackupCode.user_id == ctx.user.id, MfaBackupCode.used_at.is_(None)).all()
+    rows = db.query(MfaBackupCode).filter(MfaBackupCode.user_id == ctx.user.id, MfaBackupCode.consumed_at.is_(None)).all()
     for bc in rows:
         if verify_backup_code(ctx.user.id, body.code, bc.code_hmac):
-            bc.used_at = datetime.now(timezone.utc)
+            bc.consumed_at = datetime.now(timezone.utc)
             db.commit()
             record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.mfa_backup_used", resource_type="mfa", resource_id=bc.id, request_id=ctx.request_id)
             return {"verified": True, "remainingBackupCodes": len(rows) - 1}

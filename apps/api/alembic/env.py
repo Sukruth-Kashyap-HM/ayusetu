@@ -24,7 +24,14 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = engine_from_config(config.get_section(config.config_ini_section, {}), prefix="sqlalchemy.", poolclass=pool.NullPool)
+    cfg = get_settings()
+    c_args = {"hostaddr": cfg.DATABASE_HOSTADDR} if (not cfg.effective_database_url.startswith("sqlite") and cfg.DATABASE_HOSTADDR) else {}
+    connectable = engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+        connect_args=c_args,
+    )
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
