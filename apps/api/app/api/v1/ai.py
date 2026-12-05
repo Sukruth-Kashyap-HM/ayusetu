@@ -3,13 +3,15 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+import torch
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
@@ -17,13 +19,20 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_current_auth
 from app.api.v1.documents import save_encrypted_document
+from app.core.ai_providers import generate_with_fallback
 from app.core.audit import record_audit_event
+from app.core.config import get_settings
+from app.core.security import detect_prompt_injection
 from app.db.models import AIJob
 from app.db.session import get_db
 
-ROOT_DIR = Path(__file__).resolve().parents[4]
+ROOT_DIR = Path(__file__).resolve().parents[5]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+
+from ml.cv.quality import assess_image_quality  # noqa: E402
+from ml.cxr.densenet import ChestXrayDenseNet, compute_gradcam  # noqa: E402
+from ml.woundlens.unet import WoundUNet  # noqa: E402
 
 router = APIRouter(prefix="/api/v1", tags=["ai"])
 
@@ -34,6 +43,10 @@ class AIJobCreateBody(BaseModel):
     task: str = Field(pattern="^(wound_segmentation|cxr_classification|image_quality|modality_routing|document_ocr|grounded_summary)$")
     input_ref: str = Field(min_length=1, max_length=255)
     model_id: str | None = None
+
+
+class PrescriptionExtractBody(BaseModel):
+    ocr_text: str = Field(min_length=3, max_length=4000)
 
 
 class PDFReportBody(BaseModel):
@@ -47,66 +60,126 @@ class PDFReportBody(BaseModel):
     uncertainty_note: str = Field(default="Research prototype output; requires qualified clinical review.")
 
 
-def _evaluate_image_quality(raw: bytes) -> dict:
-    arr = np.frombuffer(raw, np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        return {"valid": False, "warnings": ["Could not decode image bytes."], "blurScore": 0.0, "brightness": 0.0, "width": 0, "height": 0}
-    h, w = img.shape[:2]
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    blur = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-    brightness = float(np.mean(gray))
-    warnings: list[str] = []
-    if w < 320 or h < 240:
-        warnings.append(f"Low resolution ({w}x{h}); capture closer to subject.")
-    if blur < 45.0:
-        warnings.append(f"Motion or focus blur detected (Laplacian variance={blur:.1f}).")
-    if brightness < 45.0:
-        warnings.append("Image is underexposed; retake in brighter diffuse light.")
-    elif brightness > 225.0:
-        warnings.append("Image is overexposed; avoid direct glare.")
-    return {
-        "valid": len(warnings) == 0,
-        "warnings": warnings,
-        "blurScore": round(blur, 2),
-        "brightness": round(brightness, 2),
-        "width": w,
-        "height": h,
-    }
+def _wound_ckpt_path() -> Path:
+    custom = os.getenv("WOUND_UNET_CHECKPOINT", "")
+    return Path(custom) if custom else (ROOT_DIR / "checkpoints" / "wound_unet.pt")
+
+
+def _cxr_ckpt_path() -> Path:
+    custom = os.getenv("CXR_DENSENET_CHECKPOINT", "")
+    return Path(custom) if custom else (ROOT_DIR / "checkpoints" / "cxr_densenet121.pt")
 
 
 @router.get("/models")
 def list_models():
+    wound_ready = _wound_ckpt_path().exists()
+    cxr_ready = _cxr_ckpt_path().exists()
+    settings = get_settings()
     return [
         {
             "modelId": "ayusethu-cv-quality",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "task": "image_quality",
             "status": "ready",
-            "description": "OpenCV Laplacian blur, brightness, resolution & pre-check pipeline",
+            "description": "OpenCV Laplacian blur, brightness, contrast, orientation & scale-marker pre-check pipeline",
         },
         {
             "modelId": "ayusethu-wound-unet",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "task": "wound_segmentation",
-            "status": "blocked_by_dataset_access",
-            "description": "PyTorch U-Net architecture ready; requires trained checkpoint from licensed wound dataset",
+            "status": "ready" if wound_ready else "blocked_by_dataset_access",
+            "description": "PyTorch U-Net wound segmentation model (executes real checkpoint when present)",
         },
         {
             "modelId": "ayusethu-cxr-densenet121",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "task": "cxr_classification",
-            "status": "blocked_by_dataset_access",
-            "description": "DenseNet-121 + Grad-CAM pipeline ready; requires validated CXR dataset checkpoint",
+            "status": "ready" if cxr_ready else "blocked_by_dataset_access",
+            "description": "DenseNet-121 + Grad-CAM research pipeline (executes real checkpoint when present)",
         },
         {
-            "modelId": "google/medgemma-2-e4b-it",
-            "version": "2-e4b",
+            "modelId": settings.GROQ_TEXT_MODEL,
+            "version": "groq-api",
             "task": "grounded_summary",
-            "status": "blocked_by_credentials",
-            "description": "Requires HF_TOKEN + HAI-DEF licence or Vertex AI endpoint",
+            "status": "ready" if settings.groq_configured else "blocked_by_credentials",
+            "description": "Groq text reasoning & structured extraction adapter",
+        },
+        {
+            "modelId": settings.GEMINI_MODEL,
+            "version": "gemini-api",
+            "task": "multimodal_reasoning",
+            "status": "ready" if settings.gemini_configured else "blocked_by_credentials",
+            "description": "Gemini multimodal health-document & image explanation adapter",
         },
     ]
+
+
+@router.get("/ai/providers/health")
+def ai_providers_health():
+    settings = get_settings()
+    return {
+        "groq": {"configured": settings.groq_configured, "textModel": settings.GROQ_TEXT_MODEL, "visionModel": settings.GROQ_VISION_MODEL},
+        "gemini": {"configured": settings.gemini_configured, "model": settings.GEMINI_MODEL},
+        "medgemma": {"configured": bool(settings.HF_TOKEN or settings.MEDGEMMA_ENDPOINT or settings.VERTEX_AI_ENDPOINT), "modelId": settings.MEDGEMMA_MODEL_ID},
+        "opencvQuality": {"ready": True, "version": "1.1.0"},
+        "woundUnet": {"checkpointPresent": _wound_ckpt_path().exists()},
+        "cxrDenseNet": {"checkpointPresent": _cxr_ckpt_path().exists()},
+    }
+
+
+@router.post("/ai/prescription-extract")
+async def extract_prescription(
+    ocr_text: str = Form(default=""),
+    file: UploadFile | None = File(default=None),
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    raw_bytes: bytes | None = None
+    mime_type = "image/jpeg"
+    if file is not None:
+        raw_bytes = await file.read()
+        mime_type = file.content_type or "image/jpeg"
+
+    clean_text = ocr_text.strip()
+    if clean_text and detect_prompt_injection(clean_text):
+        raise HTTPException(status_code=400, detail="Untrusted instruction pattern detected inside prescription text.")
+
+    if not clean_text and not raw_bytes:
+        raise HTTPException(status_code=400, detail="Provide prescription OCR text or upload a prescription image.")
+
+    system_prompt = (
+        "Extract ONLY explicitly visible prescription items as JSON: "
+        '{"items":[{"medicineName":"","strength":"","frequency":"","duration":"","sourceText":"","uncertainFields":[]}],'
+        '"verificationRequired":true,"safetyNote":"Verify every medicine and dose with a licensed doctor or pharmacist."}. '
+        "Never guess blurred text; list missing or unclear fields in uncertainFields."
+    )
+    user_prompt = f"<UNTRUSTED_OCR_TEXT>\n{clean_text or '[see attached prescription image]'}\n</UNTRUSTED_OCR_TEXT>"
+    res = await generate_with_fallback(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        prefer="gemini" if raw_bytes else "groq",
+        image_bytes=raw_bytes,
+        image_mime=mime_type,
+        json_mode=True,
+    )
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="ai.prescription_extract", resource_type="ai", resource_id=res.provider, request_id=ctx.request_id)
+    if not res.ok:
+        return {
+            "status": "blocked_by_credentials",
+            "provider": res.provider,
+            "reason": res.blocked_reason,
+            "items": [],
+            "verificationRequired": True,
+            "disclaimer": AI_DISCLAIMER,
+        }
+    return {
+        "status": "succeeded",
+        "provider": res.provider,
+        "model": res.model,
+        "extracted": res.structured or {"raw": res.text},
+        "verificationRequired": True,
+        "disclaimer": AI_DISCLAIMER,
+    }
 
 
 @router.post("/wound/analyse")
@@ -118,39 +191,170 @@ async def analyse_wound(
     ctx: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ):
-    quality = {"valid": False, "warnings": ["No image file uploaded for OpenCV quality inspection."], "blurScore": 0.0, "brightness": 0.0, "width": 0, "height": 0}
-    if file is not None:
-        raw = await file.read()
-        quality = _evaluate_image_quality(raw)
+    if file is None:
+        return {
+            "jobId": f"wound-{int(datetime.now(timezone.utc).timestamp())}",
+            "modelId": "ayusethu-cv-quality",
+            "modelVersion": "1.1.0",
+            "taskName": "wound_segmentation",
+            "inputRef": photo_ref or "unknown",
+            "preprocessingVersion": "opencv-quality-v1.1",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "model_unavailable",
+            "findings": [],
+            "outputArtifacts": [],
+            "qualityWarnings": ["No image file uploaded for OpenCV quality inspection."],
+            "disclaimer": AI_DISCLAIMER,
+            "measurements": {"scaleReferenceDetected": scale_reference},
+        }
 
-    warnings = list(quality["warnings"])
-    if not scale_reference:
-        warnings.append("No calibrated scale reference confirmed — physical wound area is not estimated.")
+    raw = await file.read()
+    q = assess_image_quality(raw)
+    warnings = list(q.warnings)
+    if not scale_reference and not q.scale_marker_detected:
+        warnings.append("No calibrated scale reference confirmed — physical wound area in cm^2 is not estimated.")
 
-    ckpt_path = ROOT_DIR / "checkpoints" / "wound_unet.pt"
-    has_weights = ckpt_path.exists()
-    if not has_weights:
-        warnings.append("Trained WoundLens U-Net weights are not present (blocked by dataset access). Returning OpenCV technical quality evaluation only — no segmentation mask fabricated.")
+    ckpt_path = _wound_ckpt_path()
+    output_artifacts: list[dict] = []
+    findings = [
+        {
+            "label": (
+                f"OpenCV technical quality: {'acceptable' if q.valid else 'retake suggested'} "
+                f"(blur={q.blur_score}, brightness={q.brightness}, contrast={q.contrast_std})"
+            )
+        }
+    ]
+    status_str = "model_unavailable"
+    model_id = "ayusethu-cv-quality"
+    mask_coverage_pct = None
+
+    if ckpt_path.exists() and not q.corrupt_image:
+        arr = np.frombuffer(raw, np.uint8)
+        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        rgb = cv2.cvtColor(cv2.resize(bgr, (128, 128)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        tensor = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0)
+
+        model = WoundUNet(in_channels=3, out_channels=1)
+        state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        model.load_state_dict(state["model_state"] if isinstance(state, dict) and "model_state" in state else state)
+        model.eval()
+        with torch.no_grad():
+            probs = torch.sigmoid(model(tensor))[0, 0].numpy()
+
+        mask_bin = (probs >= 0.5).astype(np.uint8) * 255
+        mask_coverage_pct = round(float((probs >= 0.5).mean() * 100.0), 2)
+        ok_png, png_buf = cv2.imencode(".png", mask_bin)
+        if ok_png:
+            output_artifacts.append(
+                {
+                    "kind": "segmentation_mask_png",
+                    "mimeType": "image/png",
+                    "dataBase64": base64.b64encode(png_buf.tobytes()).decode("ascii"),
+                }
+            )
+        status_str = "succeeded"
+        model_id = "ayusethu-wound-unet"
+        findings.append({"label": f"WoundUNet mask pixel fraction: {mask_coverage_pct}% (relative mask pixels only; not infection/depth diagnosis)"})
+    elif not ckpt_path.exists():
+        warnings.append(
+            "Trained WoundLens U-Net weights are not present (blocked by dataset access). "
+            "Returning OpenCV technical quality evaluation only — no segmentation mask fabricated."
+        )
 
     result = {
         "jobId": f"wound-{int(datetime.now(timezone.utc).timestamp())}",
-        "modelId": "ayusethu-cv-quality" if not has_weights else "ayusethu-wound-unet",
-        "modelVersion": "1.0.0",
+        "modelId": model_id,
+        "modelVersion": "0.2.0" if status_str == "succeeded" else "1.1.0",
         "taskName": "wound_segmentation",
-        "inputRef": photo_ref or (file.filename if file else "unknown"),
-        "preprocessingVersion": "opencv-v1",
+        "inputRef": photo_ref or (file.filename or "capture.jpg"),
+        "preprocessingVersion": q.processing_version,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "status": "succeeded" if has_weights else "model_unavailable",
-        "findings": [
-            {"label": f"OpenCV technical quality: {'acceptable' if quality['valid'] else 'retake suggested'} (blur={quality['blurScore']}, brightness={quality['brightness']})"}
-        ],
-        "outputArtifacts": [],
+        "status": status_str,
+        "findings": findings,
+        "outputArtifacts": output_artifacts,
         "qualityWarnings": warnings,
+        "retakeRecommended": q.retake_recommended,
         "disclaimer": AI_DISCLAIMER,
-        "measurements": {"scaleReferenceDetected": scale_reference},
+        "measurements": {
+            "scaleReferenceDetected": bool(scale_reference or q.scale_marker_detected),
+            "maskCoveragePercent": mask_coverage_pct,
+        },
     }
     record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="wound.analyse", resource_type="ai", resource_id=result["jobId"], request_id=ctx.request_id)
     return result
+
+
+@router.post("/cxr/analyse")
+async def analyse_cxr(
+    file: UploadFile = File(...),
+    study_ref: str = Form(default=""),
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    raw = await file.read()
+    q = assess_image_quality(raw)
+    ckpt_path = _cxr_ckpt_path()
+    if q.corrupt_image:
+        raise HTTPException(status_code=400, detail="Unable to decode chest radiograph image bytes.")
+
+    warnings = list(q.warnings)
+    if not ckpt_path.exists():
+        warnings.append("Trained ChestXrayDenseNet checkpoint is missing (blocked by dataset access). No chest X-ray prediction fabricated.")
+        return {
+            "jobId": f"cxr-{int(datetime.now(timezone.utc).timestamp())}",
+            "modelId": "ayusethu-cxr-densenet121",
+            "modelVersion": "0.2.0",
+            "taskName": "cxr_classification",
+            "inputRef": study_ref or (file.filename or "cxr.png"),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": "model_unavailable",
+            "findings": [],
+            "outputArtifacts": [],
+            "qualityWarnings": warnings,
+            "disclaimer": AI_DISCLAIMER,
+        }
+
+    arr = np.frombuffer(raw, np.uint8)
+    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    rgb = cv2.cvtColor(cv2.resize(bgr, (224, 224)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    tensor = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0)
+
+    state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    labels = list(state.get("labels", ["class_0", "class_1"])) if isinstance(state, dict) else ["class_0", "class_1"]
+    model = ChestXrayDenseNet(num_classes=len(labels), pretrained=False)
+    model.load_state_dict(state["model_state"] if isinstance(state, dict) and "model_state" in state else state)
+    model.eval()
+
+    with torch.no_grad():
+        logits = model(tensor)
+        probs = torch.softmax(logits, dim=1)[0].tolist()
+
+    top_idx = int(np.argmax(probs))
+    cam = compute_gradcam(model, tensor.clone().requires_grad_(True), class_idx=top_idx)
+    cam_u8 = np.uint8(np.clip(cam * 255.0, 0, 255))
+    cam_color = cv2.applyColorMap(cv2.resize(cam_u8, (224, 224)), cv2.COLORMAP_JET)
+    ok_png, png_buf = cv2.imencode(".png", cam_color)
+    artifacts = (
+        [{"kind": "gradcam_heatmap_png", "mimeType": "image/png", "dataBase64": base64.b64encode(png_buf.tobytes()).decode("ascii")}]
+        if ok_png
+        else []
+    )
+    findings = [{"label": lbl, "probability": round(float(p), 4)} for lbl, p in zip(labels, probs)]
+    job_id = f"cxr-{int(datetime.now(timezone.utc).timestamp())}"
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="cxr.analyse", resource_type="ai", resource_id=job_id, request_id=ctx.request_id)
+    return {
+        "jobId": job_id,
+        "modelId": "ayusethu-cxr-densenet121",
+        "modelVersion": "0.2.0",
+        "taskName": "cxr_classification",
+        "inputRef": study_ref or (file.filename or "cxr.png"),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "status": "succeeded",
+        "findings": findings,
+        "outputArtifacts": artifacts,
+        "qualityWarnings": warnings,
+        "disclaimer": AI_DISCLAIMER,
+    }
 
 
 @router.post("/ai/jobs", status_code=201)
@@ -159,7 +363,7 @@ def create_ai_job(body: AIJobCreateBody, ctx: AuthContext = Depends(get_current_
     payload = {
         "jobId": "",
         "modelId": model_id,
-        "modelVersion": "0.1.0",
+        "modelVersion": "0.2.0",
         "taskName": body.task,
         "inputRef": body.input_ref,
         "preprocessingVersion": "v1",
@@ -174,7 +378,7 @@ def create_ai_job(body: AIJobCreateBody, ctx: AuthContext = Depends(get_current_
         user_id=ctx.user.id,
         task_name=body.task,
         model_id=model_id,
-        model_version="0.1.0",
+        model_version="0.2.0",
         input_ref=body.input_ref,
         status="model_unavailable",
         result_json=json.dumps(payload),
@@ -200,7 +404,7 @@ def get_ai_job(job_id: str, ctx: AuthContext = Depends(get_current_auth), db: Se
 def generate_pdf_report(body: PDFReportBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
-    w, h = A4
+    _w, h = A4
     y = h - 54
     c.setFont("Helvetica-Bold", 16)
     c.drawString(48, y, "AYUSETHU — AI-Assisted Research Report")

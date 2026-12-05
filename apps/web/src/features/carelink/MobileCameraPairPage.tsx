@@ -98,7 +98,10 @@ export function MobileCameraPairPage() {
 
         <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>Smartphone photos support wound/document capture only and do not replace medical X-ray, CT, or MRI equipment.</span>
+          <span>
+            Smartphone photos support wound/document capture only and do not replace medical X-ray, CT, or MRI equipment.
+            {!window.isSecureContext && ' Note: Remote HTTP LAN origins restrict live getUserMedia streams — use the File / Camera Sheet button below or serve over HTTPS.'}
+          </span>
         </div>
 
         <Panel>
@@ -143,10 +146,11 @@ export function MobileCameraPairPage() {
                     </>
                   )}
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong px-4 py-2 text-xs font-medium">
-                    <Upload className="size-3.5" /> File
+                    <Upload className="size-3.5" /> File / Camera Sheet
                     <input
                       type="file"
                       accept="image/*"
+                      capture="environment"
                       className="sr-only"
                       onChange={(e) => {
                         const f = e.target.files?.[0]

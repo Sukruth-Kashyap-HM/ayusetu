@@ -1,4 +1,4 @@
-import { env } from '@/lib/env'
+import { getApiBaseUrl } from '@/lib/env'
 
 /** Normalised error shape for every API failure. */
 export class ApiError extends Error {
@@ -44,7 +44,8 @@ function requestId(): string {
 }
 
 export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  if (!env.apiBaseUrl) throw new ServiceNotConfiguredError('AYUSETHU API (VITE_API_BASE_URL)')
+  const apiBase = getApiBaseUrl()
+  if (!apiBase) throw new ServiceNotConfiguredError('AYUSETHU API (VITE_API_BASE_URL)')
 
   const { body, timeoutMs = 20_000, idempotencyKey, signal, headers, ...rest } = opts
   const controller = new AbortController()
@@ -57,7 +58,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
   const isBinary = body instanceof Blob || body instanceof ArrayBuffer || body instanceof FormData
 
   try {
-    const res = await fetch(`${env.apiBaseUrl}${path}`, {
+    const res = await fetch(`${apiBase}${path}`, {
       ...rest,
       signal: controller.signal,
       credentials: 'include',

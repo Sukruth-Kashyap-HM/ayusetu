@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, type HealthMeasurement, type PersistentHealthFact, type SpecialistItem } from './api/endpoints'
+import { api, type ActiveSessionItem, type HealthMeasurement, type HospitalItem, type PersistentHealthFact, type SpecialistItem } from './api/endpoints'
 import { apiRequest } from './api/client'
 import { fromSource } from './data-source'
 import * as fx from '@/mocks/fixtures'
-import type { AppNotification, AuditEvent, GrievanceDraft, HealthGoal, MedicationRecord, WoundEntry } from '@/types/domain'
+import type { AppNotification, AuditEvent, GrievanceDraft, WoundEntry } from '@/types/domain'
 
 export const qk = {
   studies: ['studies'] as const,
@@ -21,8 +21,11 @@ export const qk = {
   grievances: ['grievances'] as const,
   measurements: ['measurements'] as const,
   healthFacts: ['health-facts'] as const,
-  specialists: ['specialists'] as const,
+  specialists: (q = '', specialisation = '', language = '') => ['specialists', q, specialisation, language] as const,
+  favoriteSpecialists: ['specialists-favorites'] as const,
+  hospitals: (q = '', state = '') => ['hospitals', q, state] as const,
   appointments: ['appointments'] as const,
+  sessions: ['sessions'] as const,
 }
 
 export const useMeasurements = () =>
@@ -31,8 +34,23 @@ export const useMeasurements = () =>
 export const useHealthFacts = () =>
   useQuery({ queryKey: qk.healthFacts, queryFn: ({ signal }) => fromSource((s) => api.health.listFacts({ signal: s }), () => [] as PersistentHealthFact[], signal) })
 
-export const useSpecialists = () =>
-  useQuery({ queryKey: qk.specialists, queryFn: ({ signal }) => fromSource((s) => api.specialists.list({ signal: s }), () => [] as SpecialistItem[], signal) })
+export const useSpecialists = (params: { q?: string; specialisation?: string; language?: string } = {}) =>
+  useQuery({
+    queryKey: qk.specialists(params.q, params.specialisation, params.language),
+    queryFn: ({ signal }) => fromSource((s) => api.specialists.list(params, { signal: s }), () => [] as SpecialistItem[], signal),
+  })
+
+export const useFavoriteSpecialists = () =>
+  useQuery({ queryKey: qk.favoriteSpecialists, queryFn: ({ signal }) => fromSource((s) => api.specialists.favorites({ signal: s }), () => [] as string[], signal) })
+
+export const useHospitals = (params: { q?: string; state?: string } = {}) =>
+  useQuery({
+    queryKey: qk.hospitals(params.q, params.state),
+    queryFn: ({ signal }) => fromSource((s) => api.hospitals.list(params, { signal: s }), () => [] as HospitalItem[], signal),
+  })
+
+export const useSessions = () =>
+  useQuery({ queryKey: qk.sessions, queryFn: ({ signal }) => fromSource((s) => api.auth.sessions({ signal: s }), () => [] as ActiveSessionItem[], signal) })
 
 export const useAppointments = () =>
   useQuery({
@@ -80,10 +98,10 @@ export const useAudit = () =>
   })
 
 export const useGoals = () =>
-  useQuery({ queryKey: qk.goals, queryFn: ({ signal }) => fromSource(async () => [] as HealthGoal[], () => fx.demoGoals, signal) })
+  useQuery({ queryKey: qk.goals, queryFn: ({ signal }) => fromSource((s) => api.goals.list({ signal: s }), () => fx.demoGoals, signal) })
 
 export const useMedications = () =>
-  useQuery({ queryKey: qk.medications, queryFn: ({ signal }) => fromSource(async () => [] as MedicationRecord[], () => fx.demoMedications, signal) })
+  useQuery({ queryKey: qk.medications, queryFn: ({ signal }) => fromSource((s) => api.medications.list({ signal: s }), () => fx.demoMedications, signal) })
 
 export const useWounds = () =>
   useQuery({ queryKey: qk.wounds, queryFn: ({ signal }) => fromSource(async () => [] as WoundEntry[], () => fx.demoWounds, signal) })

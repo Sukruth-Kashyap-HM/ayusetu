@@ -40,7 +40,7 @@ import {
   useTransfers,
 } from '@/services/queries'
 import { api, type HealthMeasurement } from '@/services/api/endpoints'
-import { describeError } from '@/services/api/client'
+import { apiRequest, describeError } from '@/services/api/client'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -80,6 +80,7 @@ export function DashboardPage() {
   const [pairOpen, setPairOpen] = React.useState(false)
   const [pairToken, setPairToken] = React.useState<string | null>(null)
   const [pairStatus, setPairStatus] = React.useState<string>('')
+  const [lanWebOrigin, setLanWebOrigin] = React.useState<string>('')
 
   const onKindChange = (k: HealthMeasurement['kind']) => {
     setMKind(k)
@@ -130,7 +131,16 @@ export function DashboardPage() {
       return
     }
     try {
-      const res = await api.camera.createPair('woundlens')
+      const [res, net] = await Promise.all([
+        api.camera.createPair('woundlens'),
+        apiRequest<{ primaryLanIp?: string | null }>('/api/v1/system/network-info').catch(() => ({ primaryLanIp: null })),
+      ])
+      if (net.primaryLanIp && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+        const portPart = window.location.port ? `:${window.location.port}` : ''
+        setLanWebOrigin(`${window.location.protocol}//${net.primaryLanIp}${portPart}`)
+      } else {
+        setLanWebOrigin(window.location.origin)
+      }
       setPairToken(res.token)
       setPairStatus('Awaiting smartphone capture…')
       setPairOpen(true)
@@ -162,7 +172,8 @@ export function DashboardPage() {
   const glucoseLatest = measList.find((m) => m.kind === 'glucose')
   const hrLatest = measList.find((m) => m.kind === 'heart_rate')
 
-  const pairUrl = pairToken ? `${window.location.origin}/camera-pair/${pairToken}` : ''
+  const effectivePairOrigin = lanWebOrigin || window.location.origin
+  const pairUrl = pairToken ? `${effectivePairOrigin}/camera-pair/${pairToken}` : ''
 
   return (
     <div className="space-y-12">

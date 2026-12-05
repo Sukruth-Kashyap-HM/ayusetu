@@ -16,10 +16,13 @@ from app.db.models import (
     Appointment,
     AuditEvent,
     ConsentRecord,
+    FavoriteSpecialist,
     FollowUp,
     GrievanceDraft,
+    HealthGoal,
     HealthMeasurement,
     MedicalDocument,
+    MedicationReminder,
     Notification,
     PersistentHealthFact,
     ShareGrant,
@@ -112,6 +115,76 @@ SCHEMES_CATALOGUE = [
 ]
 
 
+PUBLIC_HOSPITALS_CATALOGUE = [
+    {
+        "id": "aiims-delhi",
+        "name": "All India Institute of Medical Sciences (AIIMS), New Delhi",
+        "city": "New Delhi",
+        "state": "Delhi",
+        "specialities": ["Cardiology", "Neurology", "Radiology", "Oncology", "Trauma & Emergency"],
+        "officialUrl": "https://www.aiims.edu",
+        "verifiedContactNote": "Refer to official AIIMS portal for current OPD booking & helpline numbers.",
+        "sourceName": "AIIMS Official Portal (aiims.edu)",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "nimhans-bengaluru",
+        "name": "National Institute of Mental Health and Neurosciences (NIMHANS)",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["Neurology", "Neurosurgery", "Psychiatry", "Neuroradiology"],
+        "officialUrl": "https://nimhans.ac.in",
+        "verifiedContactNote": "Refer to official NIMHANS portal for Tele-MANAS / OPD schedules.",
+        "sourceName": "NIMHANS Official Portal (nimhans.ac.in)",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "bmcri-victoria-bengaluru",
+        "name": "Victoria Hospital (Bangalore Medical College & Research Institute)",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "Trauma", "Wound Care", "Radiology"],
+        "officialUrl": "https://bmcri.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka state public tertiary hospital directory.",
+        "sourceName": "Government of Karnataka BMCRI Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "pgimer-chandigarh",
+        "name": "Postgraduate Institute of Medical Education and Research (PGIMER)",
+        "city": "Chandigarh",
+        "state": "Chandigarh",
+        "specialities": ["Internal Medicine", "Radiodiagnosis", "Pulmonology", "Nephrology"],
+        "officialUrl": "https://pgimer.edu.in",
+        "verifiedContactNote": "Official PGIMER teleconsultation & OPD instructions published on pgimer.edu.in.",
+        "sourceName": "PGIMER Official Portal (pgimer.edu.in)",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "jipmer-puducherry",
+        "name": "Jawaharlal Institute of Postgraduate Medical Education and Research (JIPMER)",
+        "city": "Puducherry",
+        "state": "Puducherry",
+        "specialities": ["Cardiothoracic", "Radiology", "General Surgery", "Community Medicine"],
+        "officialUrl": "https://jipmer.edu.in",
+        "verifiedContactNote": "Official JIPMER patient registration & telemedicine guidance.",
+        "sourceName": "JIPMER Official Portal (jipmer.edu.in)",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "esanjeevani-national",
+        "name": "eSanjeevani National Telemedicine Service (MoHFW)",
+        "city": "National Online OPD",
+        "state": "All India",
+        "specialities": ["Telemedicine", "Primary Care", "Doctor-to-Doctor eSanjeevani"],
+        "officialUrl": "https://esanjeevani.mohfw.gov.in",
+        "verifiedContactNote": "Official Government of India national teleconsultation portal.",
+        "sourceName": "Ministry of Health & Family Welfare (mohfw.gov.in)",
+        "lastChecked": "2026-12-06",
+    },
+]
+
+
 class SpecialistOnboardBody(BaseModel):
     registration_number: str = Field(min_length=4, max_length=80)
     specialisation: str = Field(min_length=2, max_length=120)
@@ -146,6 +219,31 @@ class DeleteAccountBody(BaseModel):
     confirm_phrase: str = Field(pattern="^DELETE MY ACCOUNT$")
 
 
+class GoalCreateBody(BaseModel):
+    label: str = Field(min_length=2, max_length=200)
+    progress: float = Field(default=0.0, ge=0.0)
+    target: float = Field(default=1.0, gt=0.0)
+    unit: str = Field(default="units", min_length=1, max_length=40)
+
+
+class GoalPatchBody(BaseModel):
+    progress: float = Field(ge=0.0)
+
+
+class MedicationCreateBody(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    schedule: str = Field(min_length=2, max_length=160)
+    prescribed_by: str = Field(default="Self-recorded", max_length=160)
+
+
+class StatusPatchBody(BaseModel):
+    status: str = Field(min_length=2, max_length=32)
+
+
+class SpecialistVerifyBody(BaseModel):
+    verification_status: str = Field(pattern="^(verified|rejected|pending_verification)$")
+
+
 @router.get("/schemes")
 def list_schemes(state: str | None = None, q: str | None = None):
     items = SCHEMES_CATALOGUE
@@ -157,20 +255,94 @@ def list_schemes(state: str | None = None, q: str | None = None):
     return items
 
 
+@router.get("/hospitals")
+def list_hospitals(state: str | None = None, city: str | None = None, speciality: str | None = None, q: str | None = None):
+    items = PUBLIC_HOSPITALS_CATALOGUE
+    if state:
+        sl = state.lower()
+        items = [h for h in items if sl in h["state"].lower() or h["state"] == "All India"]
+    if city:
+        cl = city.lower()
+        items = [h for h in items if cl in h["city"].lower()]
+    if speciality:
+        spl = speciality.lower()
+        items = [h for h in items if any(spl in sp.lower() for sp in h["specialities"])]
+    if q:
+        ql = q.lower()
+        items = [h for h in items if ql in h["name"].lower() or ql in h["city"].lower() or any(ql in sp.lower() for sp in h["specialities"])]
+    return items
+
+
 @router.get("/specialists")
-def list_specialists(db: Session = Depends(get_db)):
+def list_specialists(
+    specialisation: str | None = None,
+    language: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
     rows = db.query(SpecialistProfile).filter(SpecialistProfile.opted_in.is_(True), SpecialistProfile.verification_status == "verified").all()
+    if specialisation:
+        spl = specialisation.lower()
+        rows = [r for r in rows if spl in r.specialisation.lower()]
+    if language:
+        ll = language.lower()
+        rows = [r for r in rows if ll in r.languages.lower()]
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in r.display_name.lower() or ql in r.specialisation.lower()]
     return [
         {
             "id": r.id,
             "displayName": r.display_name,
+            "registrationNumber": r.registration_number,
             "specialisation": r.specialisation,
             "languages": r.languages,
             "consultationType": r.consultation_type,
             "verificationStatus": r.verification_status,
+            "source": "AYUSETHU Administrative Registration Review",
+            "lastVerifiedAt": r.created_at.isoformat(),
         }
         for r in rows
     ]
+
+
+@router.post("/specialists/{sp_id}/verify")
+def verify_specialist(sp_id: str, body: SpecialistVerifyBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    if ctx.user.role != "facility_admin":
+        record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="specialist.verify_denied", resource_type="specialist", resource_id=sp_id, outcome="denied", request_id=ctx.request_id)
+        raise HTTPException(status_code=403, detail="Only facility administrators can verify specialist registrations.")
+    sp = db.query(SpecialistProfile).filter(SpecialistProfile.id == sp_id).first()
+    if not sp:
+        raise HTTPException(status_code=404, detail="Specialist submission not found.")
+    sp.verification_status = body.verification_status
+    db.commit()
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="specialist.verified", resource_type="specialist", resource_id=sp.id, request_id=ctx.request_id)
+    return {"id": sp.id, "verificationStatus": sp.verification_status}
+
+
+@router.get("/specialists/favorites")
+def list_favorite_specialists(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    rows = db.query(FavoriteSpecialist).filter(FavoriteSpecialist.user_id == ctx.user.id).all()
+    return [r.specialist_id for r in rows]
+
+
+@router.post("/specialists/{sp_id}/favorite", status_code=201)
+def add_favorite_specialist(sp_id: str, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    sp = db.query(SpecialistProfile).filter(SpecialistProfile.id == sp_id, SpecialistProfile.verification_status == "verified").first()
+    if not sp:
+        raise HTTPException(status_code=404, detail="Verified specialist not found.")
+    existing = db.query(FavoriteSpecialist).filter(FavoriteSpecialist.user_id == ctx.user.id, FavoriteSpecialist.specialist_id == sp_id).first()
+    if not existing:
+        db.add(FavoriteSpecialist(user_id=ctx.user.id, specialist_id=sp_id))
+        db.commit()
+    return {"favorited": True, "specialistId": sp_id}
+
+
+@router.delete("/specialists/{sp_id}/favorite")
+def remove_favorite_specialist(sp_id: str, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    db.query(FavoriteSpecialist).filter(FavoriteSpecialist.user_id == ctx.user.id, FavoriteSpecialist.specialist_id == sp_id).delete()
+    db.commit()
+    return {"favorited": False, "specialistId": sp_id}
 
 
 @router.post("/specialists/onboard", status_code=201)
@@ -216,10 +388,92 @@ def create_appointment(body: AppointmentCreateBody, ctx: AuthContext = Depends(g
     return {"id": appt.id, "title": appt.title, "scheduledFor": appt.scheduled_for.isoformat(), "status": appt.status}
 
 
+@router.patch("/appointments/{appt_id}")
+def update_appointment_status(appt_id: str, body: StatusPatchBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    appt = db.query(Appointment).filter(Appointment.id == appt_id, Appointment.user_id == ctx.user.id).first()
+    if not appt:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+    if body.status not in {"requested", "accepted", "declined", "completed", "cancelled"}:
+        raise HTTPException(status_code=400, detail="Unsupported appointment status.")
+    appt.status = body.status
+    db.commit()
+    return {"id": appt.id, "title": appt.title, "scheduledFor": appt.scheduled_for.isoformat(), "status": appt.status, "notes": appt.notes}
+
+
 @router.get("/followups")
 def list_followups(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     rows = db.query(FollowUp).filter(FollowUp.user_id == ctx.user.id).order_by(FollowUp.due_at.asc()).all()
     return [{"id": r.id, "title": r.title, "kind": r.kind, "facility": r.facility, "dueAt": r.due_at.isoformat(), "status": r.status} for r in rows]
+
+
+@router.patch("/followups/{fid}")
+def update_followup_status(fid: str, body: StatusPatchBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    f = db.query(FollowUp).filter(FollowUp.id == fid, FollowUp.user_id == ctx.user.id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Follow-up not found.")
+    if body.status not in {"upcoming", "done", "missed"}:
+        raise HTTPException(status_code=400, detail="Unsupported follow-up status.")
+    f.status = body.status
+    db.commit()
+    return {"id": f.id, "title": f.title, "kind": f.kind, "facility": f.facility, "dueAt": f.due_at.isoformat(), "status": f.status}
+
+
+@router.get("/goals")
+def list_goals(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    rows = db.query(HealthGoal).filter(HealthGoal.user_id == ctx.user.id).order_by(HealthGoal.created_at.desc()).all()
+    return [{"id": r.id, "label": r.label, "progress": r.progress, "target": r.target, "unit": r.unit} for r in rows]
+
+
+@router.post("/goals", status_code=201)
+def create_goal(body: GoalCreateBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    g = HealthGoal(user_id=ctx.user.id, label=body.label.strip(), progress=body.progress, target=body.target, unit=body.unit.strip())
+    db.add(g)
+    db.commit()
+    return {"id": g.id, "label": g.label, "progress": g.progress, "target": g.target, "unit": g.unit}
+
+
+@router.patch("/goals/{gid}")
+def update_goal(gid: str, body: GoalPatchBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    g = db.query(HealthGoal).filter(HealthGoal.id == gid, HealthGoal.user_id == ctx.user.id).first()
+    if not g:
+        raise HTTPException(status_code=404, detail="Health goal not found.")
+    g.progress = body.progress
+    db.commit()
+    return {"id": g.id, "label": g.label, "progress": g.progress, "target": g.target, "unit": g.unit}
+
+
+@router.delete("/goals/{gid}")
+def delete_goal(gid: str, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    g = db.query(HealthGoal).filter(HealthGoal.id == gid, HealthGoal.user_id == ctx.user.id).first()
+    if not g:
+        raise HTTPException(status_code=404, detail="Health goal not found.")
+    db.delete(g)
+    db.commit()
+    return {"deleted": True}
+
+
+@router.get("/medications")
+def list_medications(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    rows = db.query(MedicationReminder).filter(MedicationReminder.user_id == ctx.user.id).order_by(MedicationReminder.created_at.desc()).all()
+    return [{"id": r.id, "name": r.name, "schedule": r.schedule, "prescribedBy": r.prescribed_by, "active": r.active} for r in rows]
+
+
+@router.post("/medications", status_code=201)
+def create_medication(body: MedicationCreateBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    m = MedicationReminder(user_id=ctx.user.id, name=body.name.strip(), schedule=body.schedule.strip(), prescribed_by=body.prescribed_by.strip())
+    db.add(m)
+    db.commit()
+    return {"id": m.id, "name": m.name, "schedule": m.schedule, "prescribedBy": m.prescribed_by, "active": m.active}
+
+
+@router.delete("/medications/{mid}")
+def delete_medication(mid: str, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    m = db.query(MedicationReminder).filter(MedicationReminder.id == mid, MedicationReminder.user_id == ctx.user.id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Medication record not found.")
+    db.delete(m)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.post("/followups", status_code=201)
@@ -269,6 +523,16 @@ def create_grievance(body: GrievanceCreateBody, ctx: AuthContext = Depends(get_c
 def list_notifications(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     rows = db.query(Notification).filter(Notification.user_id == ctx.user.id).order_by(Notification.created_at.desc()).limit(50).all()
     return [{"id": r.id, "title": r.title, "body": r.body, "kind": r.kind, "read": r.read, "createdAt": r.created_at.isoformat()} for r in rows]
+
+
+@router.patch("/notifications/{nid}/read")
+def mark_single_notification_read(nid: str, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    n = db.query(Notification).filter(Notification.id == nid, Notification.user_id == ctx.user.id).first()
+    if not n:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    n.read = True
+    db.commit()
+    return {"ok": True, "id": nid}
 
 
 @router.post("/notifications/read-all")

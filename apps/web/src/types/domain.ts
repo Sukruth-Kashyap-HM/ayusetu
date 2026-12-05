@@ -29,6 +29,7 @@ export interface SessionUser {
   requestedRole?: Role
   facilities: FacilityScope[]
   mfaEnrolled: boolean
+  language?: string
 }
 
 /** POST /api/v1/auth/session */

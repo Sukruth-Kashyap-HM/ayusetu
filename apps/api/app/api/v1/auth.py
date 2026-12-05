@@ -14,13 +14,32 @@ from app.core.mailer import send_transactional_email
 from app.core.security import (
     compute_otp_verifier,
     create_access_token,
+    decrypt_bytes,
+    encrypt_bytes,
     generate_otp_code,
     hash_password,
     rate_limiter,
     verify_otp_verifier,
     verify_password,
 )
-from app.db.models import ConsentRecord, FacilityMembership, OtpChallenge, User, UserSession
+from app.core.sms import send_sms_otp
+from app.core.totp import (
+    build_provisioning_uri,
+    generate_backup_codes,
+    generate_totp_secret,
+    hash_backup_code,
+    verify_backup_code,
+    verify_totp_code,
+)
+from app.db.models import (
+    ConsentRecord,
+    FacilityMembership,
+    MfaBackupCode,
+    OtpChallenge,
+    User,
+    UserMfaSecret,
+    UserSession,
+)
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -39,17 +58,33 @@ class SignupBody(BaseModel):
 class LoginBody(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+    totp_code: str | None = None
 
 
 class OtpRequestBody(BaseModel):
     email: EmailStr
     purpose: str = Field(default="email_verification", pattern="^(email_verification|mfa|recovery|device)$")
+    channel: str = Field(default="email", pattern="^(email|sms)$")
 
 
 class OtpVerifyBody(BaseModel):
     email: EmailStr
     purpose: str = Field(default="email_verification")
     code: str = Field(min_length=4, max_length=8)
+
+
+class TotpVerifyBody(BaseModel):
+    code: str = Field(min_length=6, max_length=10)
+
+
+class TotpDisableBody(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class ProfilePatchBody(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=160)
+    language: str | None = Field(default=None, pattern="^(en|hi|kn)$")
+    phone_number: str | None = Field(default=None, max_length=32)
 
 
 def _serialize_user(db: Session, user: User) -> dict:
@@ -59,6 +94,8 @@ def _serialize_user(db: Session, user: User) -> dict:
         "displayName": user.display_name,
         "email": user.email,
         "emailVerified": user.email_verified,
+        "phoneNumber": user.phone_number,
+        "phoneVerified": user.phone_verified,
         "roles": [user.role],
         "requestedRole": user.requested_role,
         "facilities": [{"facilityId": m.facility_id, "facilityName": "Authorised Facility", "roles": [m.role]} for m in memberships],
@@ -90,7 +127,6 @@ def signup(body: SignupBody, request: Request, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
-    # Never allow self-granting of privileged roles; record requested_role for admin review.
     safe_req_role = body.requested_role if body.requested_role in {"patient", "clinician", "chw", "facility_operator", "caregiver"} else "patient"
     user = User(
         email=email,
@@ -126,6 +162,26 @@ def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
         record_audit_event(db, actor_id="anonymous", actor_label=email, action="auth.login_failed", resource_type="user", resource_id=email, outcome="denied", request_id=getattr(request.state, "request_id", ""))
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
 
+    if user.mfa_enrolled:
+        if not body.totp_code:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="MFA_REQUIRED")
+        mfa_row = db.query(UserMfaSecret).filter(UserMfaSecret.user_id == user.id, UserMfaSecret.verified.is_(True)).first()
+        ok = False
+        if mfa_row:
+            secret_b32 = decrypt_bytes(mfa_row.wrapped_secret_b64, mfa_row.nonce_b64, user.id).decode("utf-8")
+            ok = verify_totp_code(secret_b32, body.totp_code)
+        if not ok:
+            # Check single-use backup codes
+            unused_codes = db.query(MfaBackupCode).filter(MfaBackupCode.user_id == user.id, MfaBackupCode.used_at.is_(None)).all()
+            for bc in unused_codes:
+                if verify_backup_code(user.id, body.totp_code, bc.code_hmac):
+                    bc.used_at = datetime.now(timezone.utc)
+                    ok = True
+                    break
+        if not ok:
+            record_audit_event(db, actor_id=user.id, actor_label=user.email, action="auth.mfa_login_failed", resource_type="user", resource_id=user.id, outcome="denied", request_id=getattr(request.state, "request_id", ""))
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid TOTP or backup code.")
+
     token, expires_at = _issue_session(db, user, request)
     record_audit_event(db, actor_id=user.id, actor_label=user.email, action="auth.login", resource_type="user", resource_id=user.id, request_id=getattr(request.state, "request_id", ""))
     return {"accessToken": token, "expiresAt": expires_at, "user": _serialize_user(db, user)}
@@ -145,6 +201,20 @@ def logout(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(g
 @router.post("/session")
 def validate_session(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     return {"user": _serialize_user(db, ctx.user), "expiresAt": (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat()}
+
+
+@router.patch("/profile")
+def update_profile(body: ProfilePatchBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    if body.display_name is not None:
+        ctx.user.display_name = body.display_name.strip()
+    if body.language is not None:
+        ctx.user.language = body.language
+    if body.phone_number is not None:
+        ctx.user.phone_number = body.phone_number.strip()
+        ctx.user.phone_verified = False
+    db.commit()
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.profile_update", resource_type="user", resource_id=ctx.user.id, request_id=ctx.request_id)
+    return _serialize_user(db, ctx.user)
 
 
 @router.get("/sessions")
@@ -181,12 +251,28 @@ async def request_otp(body: OtpRequestBody, request: Request, db: Session = Depe
         raise HTTPException(status_code=429, detail="OTP rate limit exceeded. Wait before requesting another code.")
 
     user = db.query(User).filter(User.email == email, User.deleted_at.is_(None)).first()
-    # Prevent account enumeration: respond uniformly even if email is unknown.
     if not user:
-        return {"requested": True, "delivery": "smtp_if_registered", "smtpConfigured": get_settings().smtp_configured}
+        return {"requested": True, "delivery": "smtp_if_registered", "smtpConfigured": get_settings().smtp_configured, "cooldownSeconds": 30}
+
+    # Resend cooldown (30s) per user+purpose
+    latest = (
+        db.query(OtpChallenge)
+        .filter(OtpChallenge.user_id == user.id, OtpChallenge.purpose == body.purpose)
+        .order_by(OtpChallenge.created_at.desc())
+        .first()
+    )
+    if latest:
+        created = latest.created_at.replace(tzinfo=timezone.utc) if latest.created_at.tzinfo is None else latest.created_at
+        elapsed = (datetime.now(timezone.utc) - created).total_seconds()
+        if elapsed < 30 and latest.consumed_at is None:
+            raise HTTPException(status_code=429, detail=f"Please wait {int(30 - elapsed) + 1}s before requesting another OTP.")
 
     # Invalidate prior unconsumed challenges for same user + purpose
-    db.query(OtpChallenge).filter(OtpChallenge.user_id == user.id, OtpChallenge.purpose == body.purpose, OtpChallenge.consumed_at.is_(None)).update({"consumed_at": datetime.now(timezone.utc)})
+    db.query(OtpChallenge).filter(
+        OtpChallenge.user_id == user.id,
+        OtpChallenge.purpose == body.purpose,
+        OtpChallenge.consumed_at.is_(None),
+    ).update({"consumed_at": datetime.now(timezone.utc)})
 
     code = generate_otp_code(6)
     ch = OtpChallenge(
@@ -198,14 +284,27 @@ async def request_otp(body: OtpRequestBody, request: Request, db: Session = Depe
     db.add(ch)
     db.commit()
 
-    delivery = await send_transactional_email(
-        to_email=user.email,
-        subject="AYUSETHU verification code",
-        body_text=f"Your AYUSETHU verification code is {code}. It expires in 10 minutes and can be used once.",
-    )
-    # NEVER return or log the OTP value.
+    if body.channel == "sms":
+        delivery = await send_sms_otp(
+            phone_number=user.phone_number or "",
+            message_text=f"Your AYUSETHU verification code is {code}. Expires in 10 minutes.",
+        )
+    else:
+        delivery = await send_transactional_email(
+            to_email=user.email,
+            subject="AYUSETHU verification code",
+            body_text=f"Your AYUSETHU verification code is {code}. It expires in 10 minutes and can be used once.",
+        )
     record_audit_event(db, actor_id=user.id, actor_label=user.email, action="auth.otp_requested", resource_type="otp", resource_id=ch.id, request_id=getattr(request.state, "request_id", ""))
-    return {"requested": True, "smtpConfigured": get_settings().smtp_configured, "delivered": bool(delivery["sent"]), "detail": delivery["reason"]}
+    return {
+        "requested": True,
+        "channel": body.channel,
+        "smtpConfigured": get_settings().smtp_configured,
+        "smsConfigured": get_settings().sms_configured,
+        "delivered": bool(delivery["sent"]),
+        "detail": delivery["reason"],
+        "cooldownSeconds": 30,
+    }
 
 
 @router.post("/otp/verify")
@@ -238,3 +337,70 @@ def verify_otp(body: OtpVerifyBody, request: Request, db: Session = Depends(get_
     db.commit()
     record_audit_event(db, actor_id=user.id, actor_label=user.email, action="auth.otp_verified", resource_type="otp", resource_id=ch.id, request_id=getattr(request.state, "request_id", ""))
     return {"verified": True, "user": _serialize_user(db, user)}
+
+
+# -------------------- RFC 6238 TOTP MFA + Backup Codes --------------------
+
+@router.post("/mfa/totp/enroll")
+def enroll_totp(ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    secret_b32 = generate_totp_secret()
+    wrapped_b64, nonce_b64 = encrypt_bytes(secret_b32.encode("utf-8"), ctx.user.id)
+
+    db.query(UserMfaSecret).filter(UserMfaSecret.user_id == ctx.user.id).delete()
+    db.query(MfaBackupCode).filter(MfaBackupCode.user_id == ctx.user.id).delete()
+    db.add(UserMfaSecret(user_id=ctx.user.id, wrapped_secret_b64=wrapped_b64, nonce_b64=nonce_b64, verified=False))
+
+    backup_codes = generate_backup_codes(8)
+    for code in backup_codes:
+        db.add(MfaBackupCode(user_id=ctx.user.id, code_hmac=hash_backup_code(ctx.user.id, code)))
+
+    db.commit()
+    uri = build_provisioning_uri(account_email=ctx.user.email, secret_b32=secret_b32, issuer="AYUSETHU")
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.mfa_enroll_started", resource_type="mfa", resource_id=ctx.user.id, request_id=ctx.request_id)
+    return {
+        "provisioningUri": uri,
+        "secretBase32": secret_b32,
+        "backupCodes": backup_codes,
+        "note": "Save these single-use backup codes securely. Plaintext codes are shown once and only HMAC verifiers are stored.",
+    }
+
+
+@router.post("/mfa/totp/verify")
+def verify_totp_enrollment(body: TotpVerifyBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    row = db.query(UserMfaSecret).filter(UserMfaSecret.user_id == ctx.user.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="TOTP enrollment has not been started.")
+    secret_b32 = decrypt_bytes(row.wrapped_secret_b64, row.nonce_b64, ctx.user.id).decode("utf-8")
+    if not verify_totp_code(secret_b32, body.code):
+        record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.mfa_verify_failed", resource_type="mfa", resource_id=ctx.user.id, outcome="denied", request_id=ctx.request_id)
+        raise HTTPException(status_code=400, detail="Invalid TOTP code.")
+
+    row.verified = True
+    ctx.user.mfa_enrolled = True
+    db.commit()
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.mfa_enabled", resource_type="mfa", resource_id=ctx.user.id, request_id=ctx.request_id)
+    return {"mfaEnrolled": True, "user": _serialize_user(db, ctx.user)}
+
+
+@router.post("/mfa/backup-codes/verify")
+def verify_backup_code_endpoint(body: TotpVerifyBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    rows = db.query(MfaBackupCode).filter(MfaBackupCode.user_id == ctx.user.id, MfaBackupCode.used_at.is_(None)).all()
+    for bc in rows:
+        if verify_backup_code(ctx.user.id, body.code, bc.code_hmac):
+            bc.used_at = datetime.now(timezone.utc)
+            db.commit()
+            record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.mfa_backup_used", resource_type="mfa", resource_id=bc.id, request_id=ctx.request_id)
+            return {"verified": True, "remainingBackupCodes": len(rows) - 1}
+    raise HTTPException(status_code=400, detail="Invalid or already-used backup code.")
+
+
+@router.delete("/mfa/totp")
+def disable_totp(body: TotpDisableBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    if not verify_password(body.password, ctx.user.password_hash):
+        raise HTTPException(status_code=401, detail="Password verification failed.")
+    db.query(UserMfaSecret).filter(UserMfaSecret.user_id == ctx.user.id).delete()
+    db.query(MfaBackupCode).filter(MfaBackupCode.user_id == ctx.user.id).delete()
+    ctx.user.mfa_enrolled = False
+    db.commit()
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="auth.mfa_disabled", resource_type="mfa", resource_id=ctx.user.id, request_id=ctx.request_id)
+    return {"mfaEnrolled": False, "user": _serialize_user(db, ctx.user)}

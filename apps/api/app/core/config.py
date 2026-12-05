@@ -22,9 +22,13 @@ class Settings(BaseSettings):
 
     APP_ENV: str = "development"
     APP_NAME: str = "AYUSETHU"
+    APP_HOST: str = "0.0.0.0"
+    APP_PORT: int = 8000
     APP_BASE_URL: str = "http://127.0.0.1:4173"
     API_BASE_URL: str = "http://127.0.0.1:8000"
+    APP_SECRET_KEY: str = ""
     CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:4173,http://localhost:4173"
+    CORS_ALLOW_PRIVATE_LAN_DEV: bool = True
 
     DATABASE_URL: str = ""
     DATABASE_MIGRATION_URL: str = ""
@@ -35,6 +39,8 @@ class Settings(BaseSettings):
 
     AUTH_SIGNING_SECRET: str = ""
     KEY_ENCRYPTION_CONFIGURATION: str = ""
+    VAULT_KEK: str = ""
+    VAULT_STORAGE_PATH: str = ""
     KMS_KEY_ID: str = "local-dev-kek"
 
     FIREBASE_PROJECT_ID: str = ""
@@ -51,21 +57,38 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
 
+    SMS_PROVIDER: str = ""
+    SMS_API_KEY: str = ""
+    SMS_SENDER_ID: str = "AYUSETHU"
+
     MINIO_ENDPOINT: str = ""
     MINIO_ACCESS_KEY: str = ""
     MINIO_SECRET_KEY: str = ""
     MINIO_SECURE: bool = False
+    MINIO_BUCKET: str = "ayusethu-documents"
     MINIO_DOCUMENT_BUCKET: str = "ayusethu-documents"
     MINIO_ARTIFACT_BUCKET: str = "ayusethu-artifacts"
 
+    ORTHANC_URL: str = ""
     ORTHANC_BASE_URL: str = ""
     ORTHANC_USERNAME: str = ""
     ORTHANC_PASSWORD: str = ""
     DICOMWEB_BASE_URL: str = ""
 
+    STUN_URL: str = "stun:stun.l.google.com:19302"
     STUN_URLS: str = "stun:stun.l.google.com:19302"
+    TURN_URL: str = ""
     TURN_URLS: str = ""
+    TURN_USERNAME: str = ""
+    TURN_CREDENTIAL: str = ""
     TURN_SHARED_SECRET: str = ""
+
+    GROQ_API_KEY: str = ""
+    GROQ_TEXT_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_VISION_MODEL: str = "llama-3.2-11b-vision-preview"
+
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
 
     HF_TOKEN: str = ""
     MEDGEMMA_MODEL_ID: str = "google/medgemma-2-e4b-it"
@@ -88,6 +111,13 @@ class Settings(BaseSettings):
         return [x.strip() for x in self.CORS_ALLOWED_ORIGINS.split(",") if x.strip()]
 
     @property
+    def lan_cors_regex(self) -> str | None:
+        """Allow private RFC1918 LAN HTTP/HTTPS origins strictly during local development."""
+        if self.APP_ENV == "development" and self.CORS_ALLOW_PRIVATE_LAN_DEV:
+            return r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$"
+        return None
+
+    @property
     def effective_database_url(self) -> str:
         if self.DATABASE_URL:
             return self.DATABASE_URL
@@ -96,14 +126,15 @@ class Settings(BaseSettings):
 
     @property
     def vault_dir(self) -> Path:
-        p = DATA_DIR / "vault"
+        p = Path(self.VAULT_STORAGE_PATH) if self.VAULT_STORAGE_PATH else (DATA_DIR / "vault")
         p.mkdir(parents=True, exist_ok=True)
         return p
 
     @property
     def signing_key_bytes(self) -> bytes:
-        if self.AUTH_SIGNING_SECRET:
-            return self.AUTH_SIGNING_SECRET.encode("utf-8")
+        secret = self.AUTH_SIGNING_SECRET or self.APP_SECRET_KEY
+        if secret:
+            return secret.encode("utf-8")
         key_file = DATA_DIR / ".dev_signing_key"
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         if not key_file.exists():
@@ -112,8 +143,9 @@ class Settings(BaseSettings):
 
     @property
     def kek_bytes(self) -> bytes:
-        if self.KEY_ENCRYPTION_CONFIGURATION:
-            raw = base64.urlsafe_b64decode(self.KEY_ENCRYPTION_CONFIGURATION.encode("utf-8"))
+        raw_kek = self.KEY_ENCRYPTION_CONFIGURATION or self.VAULT_KEK
+        if raw_kek:
+            raw = base64.urlsafe_b64decode(raw_kek.encode("utf-8"))
             if len(raw) == 32:
                 return raw
         kek_file = DATA_DIR / ".vault_kek"
@@ -127,8 +159,34 @@ class Settings(BaseSettings):
         return bool(self.SMTP_HOST and self.SMTP_USERNAME and self.SMTP_PASSWORD)
 
     @property
+    def sms_configured(self) -> bool:
+        return bool(self.SMS_PROVIDER and self.SMS_API_KEY)
+
+    @property
     def firebase_configured(self) -> bool:
         return bool(self.FIREBASE_PROJECT_ID and (self.GOOGLE_APPLICATION_CREDENTIALS or self.FIREBASE_PRIVATE_KEY))
+
+    @property
+    def groq_configured(self) -> bool:
+        return bool(self.GROQ_API_KEY)
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY)
+
+    @property
+    def orthanc_url(self) -> str:
+        return self.ORTHANC_URL or self.ORTHANC_BASE_URL
+
+    @property
+    def effective_stun_urls(self) -> list[str]:
+        raw = self.STUN_URLS or self.STUN_URL
+        return [u.strip() for u in raw.split(",") if u.strip()]
+
+    @property
+    def effective_turn_urls(self) -> list[str]:
+        raw = self.TURN_URLS or self.TURN_URL
+        return [u.strip() for u in raw.split(",") if u.strip()]
 
 
 @lru_cache

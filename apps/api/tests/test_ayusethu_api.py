@@ -299,3 +299,252 @@ def test_camera_pair_wound_cv_pdf_ephemeral_chat_and_privacy(client: TestClient)
     exp = client.get("/api/v1/privacy/export", headers={"Authorization": f"Bearer {tok}"})
     assert exp.status_code == 200
     assert exp.json()["user"]["email"] == "alice@example.org"
+
+
+def test_otp_resend_cooldown_and_totp_mfa_with_backup_codes(client: TestClient):
+    from app.core.totp import compute_totp
+
+    tok, _ = _signup_and_login(client, "mfa-user@example.org")
+    # First OTP succeeds; immediate resend within 30s hits cooldown 429
+    r1 = client.post("/api/v1/auth/otp/request", json={"email": "mfa-user@example.org", "purpose": "email_verification"})
+    assert r1.status_code == 200 and r1.json()["cooldownSeconds"] == 30
+    r2 = client.post("/api/v1/auth/otp/request", json={"email": "mfa-user@example.org", "purpose": "email_verification"})
+    assert r2.status_code == 429
+
+    # Enroll TOTP MFA
+    en = client.post("/api/v1/auth/mfa/totp/enroll", headers={"Authorization": f"Bearer {tok}"})
+    assert en.status_code == 200
+    en_data = en.json()
+    secret = en_data["secretBase32"]
+    backup_codes = en_data["backupCodes"]
+    assert en_data["provisioningUri"].startswith("otpauth://totp/")
+    assert len(backup_codes) == 8
+
+    # Reject bad code, accept real RFC 6238 code
+    assert client.post("/api/v1/auth/mfa/totp/verify", headers={"Authorization": f"Bearer {tok}"}, json={"code": "000000"}).status_code == 400
+    valid_totp = compute_totp(secret)
+    vf = client.post("/api/v1/auth/mfa/totp/verify", headers={"Authorization": f"Bearer {tok}"}, json={"code": valid_totp})
+    assert vf.status_code == 200 and vf.json()["mfaEnrolled"] is True
+
+    # Login without MFA returns 403 MFA_REQUIRED; login with valid TOTP or backup code succeeds (single-use)
+    li_no_mfa = client.post("/api/v1/auth/login", json={"email": "mfa-user@example.org", "password": "StrongPassword123!"})
+    assert li_no_mfa.status_code == 403 and li_no_mfa.json()["detail"] == "MFA_REQUIRED"
+
+    li_totp = client.post("/api/v1/auth/login", json={"email": "mfa-user@example.org", "password": "StrongPassword123!", "totp_code": compute_totp(secret)})
+    assert li_totp.status_code == 200
+
+    li_backup = client.post("/api/v1/auth/login", json={"email": "mfa-user@example.org", "password": "StrongPassword123!", "totp_code": backup_codes[0]})
+    assert li_backup.status_code == 200
+    # Reusing same backup code is rejected
+    li_replay = client.post("/api/v1/auth/login", json={"email": "mfa-user@example.org", "password": "StrongPassword123!", "totp_code": backup_codes[0]})
+    assert li_replay.status_code == 401
+
+    # Disable MFA
+    dis = client.request("DELETE", "/api/v1/auth/mfa/totp", headers={"Authorization": f"Bearer {tok}"}, json={"password": "StrongPassword123!"})
+    assert dis.status_code == 200 and dis.json()["mfaEnrolled"] is False
+
+
+def test_lan_network_info_cors_carelink_pair_cancel_ice_and_ws(client: TestClient):
+    net = client.get("/api/v1/system/network-info")
+    assert net.status_code == 200
+    assert "lanIps" in net.json() and net.json()["lanCorsEnabled"] is True
+
+    # Private LAN CORS preflight accepted in development mode
+    opt = client.options(
+        "/api/v1/system/network-info",
+        headers={"Origin": "http://192.168.1.50:4173", "Access-Control-Request-Method": "GET"},
+    )
+    assert opt.status_code == 200
+    assert opt.headers.get("access-control-allow-origin") == "http://192.168.1.50:4173"
+
+    tok_sender, _ = _signup_and_login(client, "lan-sender@example.org")
+    tok_receiver, _ = _signup_and_login(client, "lan-receiver@example.org")
+
+    ice = client.get("/api/v1/transfers/ice-config", headers={"Authorization": f"Bearer {tok_sender}"})
+    assert ice.status_code == 200 and len(ice.json()["iceServers"]) >= 1
+
+    payload = b"DICOM_LAN_PAIR_PAYLOAD" * 8
+    tx = client.post(
+        "/api/v1/transfers",
+        headers={"Authorization": f"Bearer {tok_sender}"},
+        json={
+            "study_description": "LAN Paired Study",
+            "destination": "Mobile Peer",
+            "recipient_name": "Receiver",
+            "total_bytes": len(payload),
+            "chunk_size": 64,
+            "expected_sha256": hashlib.sha256(payload).hexdigest(),
+            "consent": True,
+        },
+    )
+    assert tx.status_code == 201
+    tx_id = tx.json()["id"]
+
+    # QR transfer pairing & receiver confirmation
+    pair = client.post(f"/api/v1/transfers/{tx_id}/pair", headers={"Authorization": f"Bearer {tok_sender}"})
+    assert pair.status_code == 201
+    ptok = pair.json()["token"]
+
+    conf = client.post(f"/api/v1/transfers/pair/{ptok}/confirm", headers={"Authorization": f"Bearer {tok_receiver}"})
+    assert conf.status_code == 200 and conf.json()["confirmed"] is True
+
+    # WebSocket signalling broker forwards SDP offer from sender -> receiver
+    with client.websocket_connect(f"/ws/carelink/{tx_id}?token={tok_sender}") as ws1:
+        ready1 = ws1.receive_json()
+        assert ready1["type"] == "room_ready"
+        with client.websocket_connect(f"/ws/carelink/{tx_id}?token={tok_receiver}") as ws2:
+            _ready2 = ws2.receive_json()
+            _joined = ws1.receive_json()
+            ws1.send_text('{"type":"sdp_offer","sdp":"dummy-sdp"}')
+            relayed = ws2.receive_text()
+            assert "dummy-sdp" in relayed
+
+    # Cancel transfer
+    can = client.post(f"/api/v1/transfers/{tx_id}/cancel", headers={"Authorization": f"Bearer {tok_sender}"}, json={"reason": "test cancel"})
+    assert can.status_code == 200 and can.json()["status"] == "CANCELLED"
+
+
+def test_wound_unet_and_densenet_gradcam_real_checkpoint_inference(client: TestClient, tmp_path: Path, monkeypatch):
+    import torch
+    from ml.cxr.densenet import ChestXrayDenseNet
+    from ml.woundlens.unet import WoundUNet
+
+    tok, _ = _signup_and_login(client, "ml-test@example.org")
+    img = np.full((320, 400, 3), 140, dtype=np.uint8)
+    cv2.rectangle(img, (80, 80), (220, 200), (50, 50, 180), -1)
+    _, png_bytes = cv2.imencode(".png", img)
+
+    # Without checkpoints -> honest model_unavailable
+    monkeypatch.setenv("WOUND_UNET_CHECKPOINT", str(tmp_path / "missing_wound.pt"))
+    monkeypatch.setenv("CXR_DENSENET_CHECKPOINT", str(tmp_path / "missing_cxr.pt"))
+    r_miss_w = client.post("/api/v1/wound/analyse", headers={"Authorization": f"Bearer {tok}"}, files={"file": ("w.png", png_bytes.tobytes(), "image/png")}, data={"scale_reference": "false"})
+    assert r_miss_w.status_code == 200 and r_miss_w.json()["status"] == "model_unavailable"
+    r_miss_c = client.post("/api/v1/cxr/analyse", headers={"Authorization": f"Bearer {tok}"}, files={"file": ("c.png", png_bytes.tobytes(), "image/png")})
+    assert r_miss_c.status_code == 200 and r_miss_c.json()["status"] == "model_unavailable"
+
+    # With temporary valid PyTorch checkpoints -> real UNet mask & DenseNet Grad-CAM PNG
+    w_ckpt = tmp_path / "wound_unet.pt"
+    c_ckpt = tmp_path / "cxr_densenet121.pt"
+    torch.save({"model_state": WoundUNet(in_channels=3, out_channels=1).state_dict()}, w_ckpt)
+    torch.save({"model_state": ChestXrayDenseNet(num_classes=2, pretrained=False).state_dict(), "labels": ["normal", "finding"]}, c_ckpt)
+    monkeypatch.setenv("WOUND_UNET_CHECKPOINT", str(w_ckpt))
+    monkeypatch.setenv("CXR_DENSENET_CHECKPOINT", str(c_ckpt))
+
+    r_w = client.post("/api/v1/wound/analyse", headers={"Authorization": f"Bearer {tok}"}, files={"file": ("w.png", png_bytes.tobytes(), "image/png")}, data={"scale_reference": "true"})
+    assert r_w.status_code == 200 and r_w.json()["status"] == "succeeded"
+    assert r_w.json()["outputArtifacts"][0]["kind"] == "segmentation_mask_png"
+
+    r_c = client.post("/api/v1/cxr/analyse", headers={"Authorization": f"Bearer {tok}"}, files={"file": ("c.png", png_bytes.tobytes(), "image/png")})
+    assert r_c.status_code == 200 and r_c.json()["status"] == "succeeded"
+    assert r_c.json()["outputArtifacts"][0]["kind"] == "gradcam_heatmap_png"
+    assert len(r_c.json()["findings"]) == 2
+
+
+def test_groq_gemini_fallback_and_prescription_safety(client: TestClient, monkeypatch):
+    import asyncio
+    import httpx
+    from app.core.ai_providers import generate_with_fallback
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    get_settings.cache_clear()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "groq.com" in str(request.url):
+            return httpx.Response(503, json={"error": "upstream overloaded"})
+        if "generativelanguage.googleapis.com" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": '{"items":[{"medicineName":"Metformin","strength":"500mg","frequency":"OD","duration":"30d","sourceText":"Metformin 500mg OD"}]}'}]}}]},
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    res = asyncio.run(generate_with_fallback(system_prompt="test", user_prompt="extract", json_mode=True, transport=transport))
+    assert res.ok is True and res.provider == "gemini" and res.fallback_used is True
+    assert res.structured["items"][0]["medicineName"] == "Metformin"
+
+    # Reset keys so normal provider health stays honest
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    get_settings.cache_clear()
+
+    tok, _ = _signup_and_login(client, "ai-health@example.org")
+    ph = client.get("/api/v1/ai/providers/health")
+    assert ph.status_code == 200 and "groq" in ph.json() and "gemini" in ph.json()
+
+    rx = client.post("/api/v1/ai/prescription-extract", headers={"Authorization": f"Bearer {tok}"}, data={"ocr_text": "Tab Paracetamol 500mg SOS"})
+    assert rx.status_code == 200 and rx.json()["verificationRequired"] is True
+
+
+def test_personal_crud_grounded_hospitals_and_specialist_admin_verify(client: TestClient):
+    from app.db.models import User
+    from app.db.session import SessionLocal
+
+    tok_patient, _ = _signup_and_login(client, "care-patient@example.org")
+    tok_doc, _ = _signup_and_login(client, "care-doctor@example.org", role="clinician")
+    tok_admin, admin_u = _signup_and_login(client, "care-admin@example.org")
+
+    # Promote admin directly in DB (RBAC prevents self-promotion on signup)
+    with SessionLocal() as db:
+        u = db.query(User).filter(User.id == admin_u["id"]).first()
+        u.role = "facility_admin"
+        db.commit()
+
+    # Goals & Medications CRUD
+    g = client.post("/api/v1/goals", headers={"Authorization": f"Bearer {tok_patient}"}, json={"label": "Walking", "progress": 2, "target": 5, "unit": "km"})
+    assert g.status_code == 201 and g.json()["progress"] == 2
+    gid = g.json()["id"]
+    assert client.patch(f"/api/v1/goals/{gid}", headers={"Authorization": f"Bearer {tok_patient}"}, json={"progress": 4}).json()["progress"] == 4
+    assert len(client.get("/api/v1/goals", headers={"Authorization": f"Bearer {tok_patient}"}).json()) == 1
+
+    m = client.post("/api/v1/medications", headers={"Authorization": f"Bearer {tok_patient}"}, json={"name": "Vitamin D", "schedule": "Weekly"})
+    assert m.status_code == 201
+    assert len(client.get("/api/v1/medications", headers={"Authorization": f"Bearer {tok_patient}"}).json()) == 1
+
+    # Grounded public hospitals
+    h = client.get("/api/v1/hospitals?state=Karnataka")
+    assert h.status_code == 200 and any("nimhans" in item["id"] for item in h.json())
+
+    # Specialist onboard -> patient cannot verify (403) -> admin verifies (200) -> visible & favoritable
+    sp = client.post(
+        "/api/v1/specialists/onboard",
+        headers={"Authorization": f"Bearer {tok_doc}"},
+        json={"registration_number": "KMC-991122", "specialisation": "Radiology", "languages": "English, Kannada", "consultation_type": "async_review"},
+    )
+    assert sp.status_code == 201
+    sp_id = sp.json()["id"]
+    assert client.post(f"/api/v1/specialists/{sp_id}/verify", headers={"Authorization": f"Bearer {tok_patient}"}, json={"verification_status": "verified"}).status_code == 403
+    assert client.post(f"/api/v1/specialists/{sp_id}/verify", headers={"Authorization": f"Bearer {tok_admin}"}, json={"verification_status": "verified"}).status_code == 200
+
+    listed = client.get("/api/v1/specialists?language=Kannada").json()
+    assert any(x["id"] == sp_id for x in listed)
+    assert client.post(f"/api/v1/specialists/{sp_id}/favorite", headers={"Authorization": f"Bearer {tok_patient}"}).status_code == 201
+
+
+def test_alembic_upgrade_head_and_account_deletion(client: TestClient, tmp_path: Path):
+    import sqlite3
+    import subprocess
+
+    alembic_db = tmp_path / "migrated.db"
+    env = os.environ.copy()
+    env["DATABASE_URL"] = f"sqlite:///{alembic_db.as_posix()}"
+    proc = subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=str(API_ROOT), env=env, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+    con = sqlite3.connect(str(alembic_db))
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    con.close()
+    assert {"users", "transfers", "transfer_chunks", "user_mfa_secrets", "health_goals", "medication_reminders"}.issubset(tables)
+
+    # Re-authenticated account deletion revokes session
+    tok, _ = _signup_and_login(client, "delete-me@example.org")
+    dl = client.post(
+        "/api/v1/privacy/delete-account",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"password": "StrongPassword123!", "confirm_phrase": "DELETE MY ACCOUNT"},
+    )
+    assert dl.status_code == 200 and dl.json()["deleted"] is True
+    assert client.get("/api/v1/measurements", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+

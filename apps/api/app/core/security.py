@@ -116,6 +116,21 @@ def decrypt_envelope(ciphertext: bytes, data_nonce: bytes, wrapped_dek: bytes, w
     return AESGCM(dek).decrypt(data_nonce, ciphertext, object_id.encode("utf-8"))
 
 
+def encrypt_bytes(plaintext: bytes, aad: str) -> tuple[str, str]:
+    """Encrypt small secrets (e.g. TOTP seed) with KEK + random 96-bit nonce + AAD."""
+    settings = get_settings()
+    nonce = os.urandom(12)
+    ct = AESGCM(settings.kek_bytes).encrypt(nonce, plaintext, aad.encode("utf-8"))
+    return base64.b64encode(ct).decode("ascii"), base64.b64encode(nonce).decode("ascii")
+
+
+def decrypt_bytes(ct_b64: str, nonce_b64: str, aad: str) -> bytes:
+    settings = get_settings()
+    ct = base64.b64decode(ct_b64.encode("ascii"))
+    nonce = base64.b64decode(nonce_b64.encode("ascii"))
+    return AESGCM(settings.kek_bytes).decrypt(nonce, ct, aad.encode("utf-8"))
+
+
 # -------------------- File & Upload Guard --------------------
 
 ALLOWED_UPLOAD_MIMES = {

@@ -1,9 +1,12 @@
 """CareLink Throughput & Chunk-Size ANN vs Ridge vs Deterministic Baseline.
 
-Uses non-identifying transfer telemetry (recent throughput, RTT, retries,
-drop rate, payload MB) with a strict temporal split to evaluate whether a
-lightweight PyTorch MLP improves throughput estimation over Ridge regression
-and deterministic rules. Integrity verification remains strictly deterministic.
+Uses non-identifying synthetic transfer telemetry (recent throughput, RTT, retries,
+drop count, periodic time-of-day signal) with a strict temporal split to evaluate
+whether a lightweight PyTorch MLP improves throughput estimation and chunk/retry
+policy selection over Ridge regression and deterministic rules.
+
+Note: Benchmark telemetry here is explicitly synthetic link simulation — not live
+hospital RF field measurements. Integrity verification remains 100% deterministic.
 """
 
 from __future__ import annotations
@@ -17,6 +20,9 @@ import torch.nn as nn
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 from sklearn.preprocessing import StandardScaler
+
+MODEL_VERSION = "1.1.0"
+FEATURE_NAMES = ["prev_mbps", "rtt_ms", "retry_rate", "drop_count", "hour_norm"]
 
 
 class ThroughputMLP(nn.Module):
@@ -35,12 +41,21 @@ class ThroughputMLP(nn.Module):
 
 
 def recommend_chunk_kb(predicted_mbps: float) -> int:
-    """Deterministic fallback policy mapping estimated Mbps -> chunk size KB."""
+    """Map predicted Mbps -> CareLink chunk size KB (advisory only)."""
     if predicted_mbps < 1.0:
         return 128
     if predicted_mbps < 4.0:
         return 512
     return 1024
+
+
+def recommend_retry_policy(predicted_mbps: float, retry_rate: float) -> dict[str, int]:
+    """Recommend max concurrency & backoff ceiling without altering SHA-256 checks."""
+    if predicted_mbps < 1.0 or retry_rate > 0.2:
+        return {"concurrency": 1, "max_backoff_ms": 8000}
+    if predicted_mbps < 4.0:
+        return {"concurrency": 2, "max_backoff_ms": 4000}
+    return {"concurrency": 4, "max_backoff_ms": 2000}
 
 
 def generate_telemetry_series(n: int = 600, seed: int = 2026) -> tuple[np.ndarray, np.ndarray]:
@@ -51,7 +66,6 @@ def generate_telemetry_series(n: int = 600, seed: int = 2026) -> tuple[np.ndarra
     drop_count = rng.integers(0, 6, size=n).astype(float)
     hour_norm = np.sin(np.linspace(0, 8 * np.pi, n))
 
-    # Non-linear physical link throughput relation + observation noise
     next_mbps = np.clip(
         0.78 * prev_mbps
         - 0.008 * rtt_ms
@@ -111,12 +125,20 @@ def run_experiment() -> dict:
     mlp_mae = float(mean_absolute_error(y_test, mlp_pred))
     mlp_rmse = float(root_mean_squared_error(y_test, mlp_pred))
 
+    # Compare chunk policy accuracy against ground-truth optimal bucket
+    true_chunks = [recommend_chunk_kb(float(v)) for v in y_test]
+    det_chunk_acc = float(np.mean([recommend_chunk_kb(float(p)) == t for p, t in zip(det_pred, true_chunks)]))
+    mlp_chunk_acc = float(np.mean([recommend_chunk_kb(float(p)) == t for p, t in zip(mlp_pred, true_chunks)]))
+
     results = {
+        "model_version": MODEL_VERSION,
+        "telemetry_source": "synthetic_link_simulation",
+        "features": FEATURE_NAMES,
         "samples_train": len(X_train),
         "samples_test": len(X_test),
-        "deterministic_baseline": {"mae_mbps": round(det_mae, 4), "rmse_mbps": round(det_rmse, 4)},
+        "deterministic_baseline": {"mae_mbps": round(det_mae, 4), "rmse_mbps": round(det_rmse, 4), "chunk_policy_accuracy": round(det_chunk_acc, 4)},
         "ridge_baseline": {"mae_mbps": round(ridge_mae, 4), "rmse_mbps": round(ridge_rmse, 4)},
-        "pytorch_mlp": {"mae_mbps": round(mlp_mae, 4), "rmse_mbps": round(mlp_rmse, 4)},
+        "pytorch_mlp": {"mae_mbps": round(mlp_mae, 4), "rmse_mbps": round(mlp_rmse, 4), "chunk_policy_accuracy": round(mlp_chunk_acc, 4)},
     }
     out_path = Path(__file__).resolve().parent / "benchmark_results.json"
     out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
