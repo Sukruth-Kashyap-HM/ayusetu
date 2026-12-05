@@ -1,0 +1,39 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Archives & large raw media
+*.zip
+*.tar.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local runtime DBs, encrypted vault bytes, logs & checkpoints
+*.db
+*.sqlite
+*.sqlite3
+apps/api/data/
+storage/
+checkpoints/
+*.log
+
+# Node / Frontend
+node_modules/
+apps/web/dist/
+apps/web/dist-ssr/
+apps/web/playwright-report/
+apps/web/test-results/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,30 @@
+import type { MessageKey } from './en'
+
+/** Hindi — navigation chrome. Requires native-speaker review before release. */
+export const hi: Partial<Record<MessageKey, string>> = {
+  'nav.overview': 'अवलोकन',
+  'nav.dashboard': 'डैशबोर्ड',
+  'nav.medicalIntelligence': 'चिकित्सा इंटेलिजेंस',
+  'nav.connectedCare': 'जुड़ी हुई देखभाल',
+  'nav.personal': 'व्यक्तिगत',
+  'nav.appointments': 'अपॉइंटमेंट',
+  'nav.goals': 'स्वास्थ्य लक्ष्य',
+  'nav.notifications': 'सूचनाएँ',
+  'nav.profile': 'प्रोफ़ाइल',
+  'nav.privacy': 'गोपनीयता और सुरक्षा',
+  'nav.settings': 'सेटिंग्स',
+  'dock.home': 'होम',
+  'dock.records': 'रिकॉर्ड',
+  'dock.scan': 'स्कैन',
+  'dock.profile': 'प्रोफ़ाइल',
+  'common.search': 'खोजें',
+  'common.online': 'ऑनलाइन',
+  'common.offline': 'ऑफ़लाइन',
+  'common.degraded': 'कमज़ोर कनेक्शन',
+  'common.signOut': 'साइन आउट',
+  'common.theme': 'थीम',
+  'common.language': 'भाषा',
+  'greeting.morning': 'सुप्रभात',
+  'greeting.afternoon': 'नमस्कार',
+  'greeting.evening': 'शुभ संध्या',
+}

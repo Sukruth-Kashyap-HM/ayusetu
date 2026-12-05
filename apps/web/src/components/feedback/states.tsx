@@ -1,0 +1,98 @@
+import * as React from 'react'
+import { AlertTriangle, FlaskConical, PlugZap, ShieldAlert, Inbox, RefreshCw } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { describeError } from '@/services/api/client'
+
+/** Marks content rendered from synthetic fixtures. */
+export function DemoBadge({ className, label = 'Demo data' }: { className?: string; label?: string }) {
+  return (
+    <Badge tone="demo" className={className} title="Synthetic demonstration fixture — not real patient data or real system output">
+      <FlaskConical aria-hidden />
+      {label}
+    </Badge>
+  )
+}
+
+export function SourceBadge({ source, className }: { source?: 'api' | 'demo'; className?: string }) {
+  if (source !== 'demo') return null
+  return <DemoBadge className={className} />
+}
+
+/** Required safety wording from dossier §8. */
+export function AIDisclaimer({ className, compact }: { className?: string; compact?: boolean }) {
+  return (
+    <div role="note" className={cn('flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/[0.07] text-warning', compact ? 'px-3 py-2 text-[11.5px]' : 'px-4 py-3 text-[13px]', className)}>
+      <ShieldAlert className={cn('mt-0.5 shrink-0', compact ? 'size-3.5' : 'size-4')} aria-hidden />
+      <p className="leading-relaxed">
+        <strong className="font-semibold">AI-assisted research output — requires qualified professional review.</strong>
+        {!compact && ' Results are possible findings only. This is not a diagnosis, rule-out, triage decision or treatment recommendation.'}
+      </p>
+    </div>
+  )
+}
+
+export function ResearchPrototypeNotice({ className }: { className?: string }) {
+  return <p className={cn('font-mono text-[10.5px] uppercase tracking-[0.18em] text-muted-foreground', className)}>Research prototype · Not for clinical use</p>
+}
+
+type StateProps = { title: string; description?: React.ReactNode; action?: React.ReactNode; className?: string; icon?: React.ReactNode }
+
+function StateShell({ title, description, action, className, icon, tone }: StateProps & { tone: 'neutral' | 'warning' | 'danger' }) {
+  const ring = { neutral: 'bg-muted text-muted-foreground', warning: 'bg-warning/10 text-warning', danger: 'bg-danger/10 text-danger' }[tone]
+  return (
+    <div className={cn('flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border-strong px-6 py-10 text-center', className)}>
+      <div className={cn('grid size-12 place-items-center rounded-2xl [&_svg]:size-5', ring)}>{icon}</div>
+      <div className="max-w-sm">
+        <p className="font-semibold">{title}</p>
+        {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
+      </div>
+      {action}
+    </div>
+  )
+}
+
+/** Service/model not connected — explicit, never faked. */
+export function UnavailableState(props: StateProps) {
+  return <StateShell icon={<PlugZap />} tone="warning" {...props} />
+}
+
+export function EmptyState(props: StateProps) {
+  return <StateShell icon={props.icon ?? <Inbox />} tone="neutral" {...props} />
+}
+
+export function ErrorState({ error, onRetry, className, title = 'Could not load this information' }: { error: unknown; onRetry?: () => void; className?: string; title?: string }) {
+  return (
+    <StateShell
+      icon={<AlertTriangle />}
+      tone="danger"
+      title={title}
+      description={describeError(error)}
+      className={className}
+      action={
+        onRetry && (
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            <RefreshCw /> Try again
+          </Button>
+        )
+      }
+    />
+  )
+}
+
+export function PageHeader({ eyebrow, title, description, actions, badge }: { eyebrow?: string; title: string; description?: React.ReactNode; actions?: React.ReactNode; badge?: React.ReactNode }) {
+  return (
+    <header className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div className="min-w-0">
+        {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-[1.65rem] font-semibold leading-tight tracking-tight md:text-3xl">{title}</h1>
+          {badge}
+        </div>
+        {description && <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
+  )
+}

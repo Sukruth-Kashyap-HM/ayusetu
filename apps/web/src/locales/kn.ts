@@ -1,0 +1,30 @@
+import type { MessageKey } from './en'
+
+/** Kannada — navigation chrome. Requires native-speaker review before release. */
+export const kn: Partial<Record<MessageKey, string>> = {
+  'nav.overview': 'ಅವಲೋಕನ',
+  'nav.dashboard': 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+  'nav.medicalIntelligence': 'ವೈದ್ಯಕೀಯ ಬುದ್ಧಿಮತ್ತೆ',
+  'nav.connectedCare': 'ಸಂಪರ್ಕಿತ ಆರೈಕೆ',
+  'nav.personal': 'ವೈಯಕ್ತಿಕ',
+  'nav.appointments': 'ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳು',
+  'nav.goals': 'ಆರೋಗ್ಯ ಗುರಿಗಳು',
+  'nav.notifications': 'ಅಧಿಸೂಚನೆಗಳು',
+  'nav.profile': 'ಪ್ರೊಫೈಲ್',
+  'nav.privacy': 'ಗೌಪ್ಯತೆ ಮತ್ತು ಭದ್ರತೆ',
+  'nav.settings': 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು',
+  'dock.home': 'ಮುಖಪುಟ',
+  'dock.records': 'ದಾಖಲೆಗಳು',
+  'dock.scan': 'ಸ್ಕ್ಯಾನ್',
+  'dock.profile': 'ಪ್ರೊಫೈಲ್',
+  'common.search': 'ಹುಡುಕಿ',
+  'common.online': 'ಆನ್‌ಲೈನ್',
+  'common.offline': 'ಆಫ್‌ಲೈನ್',
+  'common.degraded': 'ದುರ್ಬಲ ಸಂಪರ್ಕ',
+  'common.signOut': 'ಸೈನ್ ಔಟ್',
+  'common.theme': 'ಥೀಮ್',
+  'common.language': 'ಭಾಷೆ',
+  'greeting.morning': 'ಶುಭೋದಯ',
+  'greeting.afternoon': 'ಶುಭ ಮಧ್ಯಾಹ್ನ',
+  'greeting.evening': 'ಶುಭ ಸಂಜೆ',
+}

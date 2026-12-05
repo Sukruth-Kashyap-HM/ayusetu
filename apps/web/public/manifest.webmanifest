@@ -1,0 +1,11 @@
+{
+  "name": "RAD-RELAY — Care Without Boundaries",
+  "short_name": "RAD-RELAY",
+  "description": "Reliable, auditable medical-imaging handoff and connected-care platform (research prototype).",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07161C",
+  "theme_color": "#07161C",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
