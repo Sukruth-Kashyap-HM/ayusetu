@@ -83,6 +83,9 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
       } catch {
         /* non-JSON error body */
       }
+      if (res.status === 401) {
+        detail = 'Session expired or demo mode active — please Sign Out and Sign In again to run live AI models.'
+      }
       throw new ApiError({ message: detail || 'Request failed', status: res.status, code, requestId: res.headers.get('X-Request-ID') ?? rid })
     }
     if (res.status === 204) return undefined as T

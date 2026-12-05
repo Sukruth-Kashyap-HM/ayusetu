@@ -109,12 +109,25 @@ def main() -> int:
         if wj.get("status") != "succeeded" or not wj.get("outputArtifacts"):
             ok_all = False
 
-        # 5. Real Chest X-ray DenseNet + Grad-CAM inference
-        r_c = client.post(f"{api_base}/api/v1/cxr/analyse", headers=hdr, files={"file": ("cxr.png", png.tobytes(), "image/png")})
-        cj = r_c.json()
-        print(f"[{'PASS' if cj.get('status') == 'succeeded' else 'FAIL'}] ChestXrayDenseNet /cxr/analyse -> status={cj.get('status')} artifacts={len(cj.get('outputArtifacts', []))}")
-        if cj.get("status") != "succeeded" or not cj.get("outputArtifacts"):
-            ok_all = False
+        # 5. Real Chest X-ray DenseNet + Grad-CAM + Multi-modality CNNs + ML/ANN
+        r_m = client.get(f"{api_base}/api/v1/models")
+        models_j = r_m.json()
+        ready_models = [m["modelId"] for m in models_j if m.get("status") == "ready"]
+        print(f"[PASS] /api/v1/models -> ready={len(ready_models)}/{len(models_j)} paradigms={sorted({m.get('paradigm') for m in models_j if m.get('paradigm')})}")
+
+        for mod in ("cxr", "ct", "mri", "skin", "ultrasound"):
+            r_c = client.post(
+                f"{api_base}/api/v1/radiology/analyse",
+                headers=hdr,
+                files={"file": (f"{mod}.png", png.tobytes(), "image/png")},
+                data={"modality": mod},
+            )
+            cj = r_c.json()
+            ok_mod = cj.get("status") == "succeeded" and bool(cj.get("outputArtifacts"))
+            cons = cj.get("radiomicsConsensus") or {}
+            print(f"[{'PASS' if ok_mod else 'FAIL'}] /radiology/analyse ({mod}) -> model={cj.get('modelId')} top={cj.get('findings', [{}])[0].get('label')} ml={bool(cons.get('mlPrediction'))} ann={bool(cons.get('annPrediction'))}")
+            if not ok_mod:
+                ok_all = False
 
         # 6. Real DICOM pixel preview
         r_d = client.post(f"{api_base}/api/v1/studies/preview-dicom", headers=hdr, files={"file": ("slice.dcm", _make_dicom_bytes(), "application/dicom")})

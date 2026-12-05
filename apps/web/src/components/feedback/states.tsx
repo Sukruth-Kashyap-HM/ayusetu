@@ -1,9 +1,11 @@
 import * as React from 'react'
-import { AlertTriangle, FlaskConical, PlugZap, ShieldAlert, Inbox, RefreshCw } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { AlertTriangle, FlaskConical, LogIn, PlugZap, ShieldAlert, Inbox, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { describeError } from '@/services/api/client'
+import { useSessionStore } from '@/stores/session'
 
 /** Marks content rendered from synthetic fixtures. */
 export function DemoBadge({ className, label = 'Demo data' }: { className?: string; label?: string }) {
@@ -94,5 +96,34 @@ export function PageHeader({ eyebrow, title, description, actions, badge }: { ey
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
+  )
+}
+
+/** Shown on live AI/DICOM pages when user is in Demo mode or lacks a backend JWT session. */
+export function RequireLiveAuthNotice() {
+  const accessToken = useSessionStore((s) => s.accessToken)
+  const signOut = useSessionStore((s) => s.signOut)
+  const navigate = useNavigate()
+
+  if (accessToken) return null
+
+  return (
+    <div role="alert" className="flex flex-col gap-3 rounded-xl border border-danger/35 bg-danger/10 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-0.5">
+        <p className="font-semibold text-danger">Sign in required to run live AI models</p>
+        <p className="text-xs text-muted-foreground">
+          You are currently in Demo mode or your session token expired. Sign in with your AYUSETHU account to run real PyTorch/ML inference and DICOM decoding.
+        </p>
+      </div>
+      <Button
+        size="sm"
+        onClick={() => {
+          signOut()
+          navigate('/auth/login')
+        }}
+      >
+        <LogIn /> Sign In to Run Live AI
+      </Button>
+    </div>
   )
 }

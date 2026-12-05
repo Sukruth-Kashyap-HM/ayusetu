@@ -189,6 +189,28 @@ export const api = {
       })
     },
   },
+  radiology: {
+    analyse: (file: File, modality: 'cxr' | 'ct' | 'mri' | 'skin' | 'ultrasound', studyRef?: string, o?: Sig) => {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('modality', modality)
+      if (studyRef) form.append('study_ref', studyRef)
+      return apiRequest<
+        AIResult & {
+          modality?: string
+          radiomicsConsensus?: {
+            mlPrediction?: { modelId: string; label: string; probability: number }
+            annPrediction?: { modelId: string; label: string; probability: number }
+          } | null
+        }
+      >('/api/v1/radiology/analyse', {
+        method: 'POST',
+        body: form,
+        timeoutMs: 60_000,
+        ...o,
+      })
+    },
+  },
   transfers: {
     iceConfig: (o?: Sig) =>
       apiRequest<{ iceServers: unknown[]; turnConfigured: boolean; canonicalRelayFallback: boolean; note: string }>('/api/v1/transfers/ice-config', o),
@@ -245,6 +267,18 @@ export const api = {
     revokePair: (token: string) => apiRequest<{ revoked: boolean }>(`/api/v1/camera/pair/${encodeURIComponent(token)}`, { method: 'DELETE' }),
   },
   ai: {
+    listModels: (o?: Sig) =>
+      apiRequest<
+        {
+          modelId: string
+          paradigm?: string
+          version: string
+          task: string
+          status: string
+          description: string
+          metrics?: Record<string, unknown> | null
+        }[]
+      >('/api/v1/models', o),
     providersHealth: (o?: Sig) => apiRequest<Record<string, unknown>>('/api/v1/ai/providers/health', o),
     createJob: (body: { task: AITask; inputRef: string; modelId?: string }, o?: Sig) =>
       apiRequest<{ jobId: UUID }>('/api/v1/ai/jobs', { method: 'POST', body: { task: body.task, input_ref: body.inputRef, model_id: body.modelId }, ...o }),

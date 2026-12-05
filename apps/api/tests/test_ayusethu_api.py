@@ -555,3 +555,38 @@ def test_alembic_upgrade_head_and_account_deletion(client: TestClient, tmp_path:
     assert dl.status_code == 200 and dl.json()["deleted"] is True
     assert client.get("/api/v1/measurements", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
 
+
+def test_multimodal_radiology_and_models_inventory(client: TestClient):
+    tok, _ = _signup_and_login(client, "multimodal@example.org")
+    models_res = client.get("/api/v1/models")
+    assert models_res.status_code == 200
+    items = models_res.json()
+    paradigms = {m.get("paradigm") for m in items}
+    assert {"CV", "DL", "CNN", "ML", "ANN"}.issubset(paradigms)
+
+    # Bad modality rejected cleanly
+    img = np.full((128, 128, 3), 140, dtype=np.uint8)
+    cv2.circle(img, (64, 64), 24, (90, 90, 200), -1)
+    _, png = cv2.imencode(".png", img)
+
+    bad = client.post(
+        "/api/v1/radiology/analyse",
+        headers={"Authorization": f"Bearer {tok}"},
+        files={"file": ("scan.png", png.tobytes(), "image/png")},
+        data={"modality": "invalid_mod"},
+    )
+    assert bad.status_code == 400
+
+    # Valid modality (ct) succeeds when checkpoint exists or returns explicit model_unavailable
+    ct_res = client.post(
+        "/api/v1/radiology/analyse",
+        headers={"Authorization": f"Bearer {tok}"},
+        files={"file": ("ct.png", png.tobytes(), "image/png")},
+        data={"modality": "ct"},
+    )
+    assert ct_res.status_code == 200
+    cj = ct_res.json()
+    assert cj["modality"] == "ct"
+    assert cj["status"] in ("succeeded", "model_unavailable")
+
+

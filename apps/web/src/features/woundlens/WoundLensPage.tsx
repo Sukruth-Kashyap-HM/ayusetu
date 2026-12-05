@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox, Tabs } from '@/components/ui/primitives'
-import { AIDisclaimer, PageHeader } from '@/components/feedback/states'
+import { AIDisclaimer, PageHeader, RequireLiveAuthNotice } from '@/components/feedback/states'
 import { api } from '@/services/api/endpoints'
 import { describeError } from '@/services/api/client'
 import type { AIResult } from '@/types/domain'
@@ -162,6 +162,8 @@ export function WoundLensPage() {
       />
 
       <AIDisclaimer />
+
+      <RequireLiveAuthNotice />
 
       <Tabs
         value={tab}

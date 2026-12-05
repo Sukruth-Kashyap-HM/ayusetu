@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
+import joblib
 import numpy as np
 import torch
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -32,6 +33,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from ml.cv.quality import assess_image_quality  # noqa: E402
 from ml.cxr.densenet import ChestXrayDenseNet, compute_gradcam  # noqa: E402
+from ml.multimodal.resnet_classifier import MedicalResNet18, compute_resnet_gradcam  # noqa: E402
+from ml.radiomics.features import RADIOMICS_DIM, RadiomicsANN, extract_radiomics_24  # noqa: E402
 from ml.woundlens.unet import WoundUNet  # noqa: E402
 
 router = APIRouter(prefix="/api/v1", tags=["ai"])
@@ -60,14 +63,37 @@ class PDFReportBody(BaseModel):
     uncertainty_note: str = Field(default="Research prototype output; requires qualified clinical review.")
 
 
+def _ckpt_path(filename: str) -> Path:
+    return ROOT_DIR / "checkpoints" / filename
+
+
+def _read_metrics_json(filename: str) -> dict | None:
+    p = ROOT_DIR / "checkpoints" / filename
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
 def _wound_ckpt_path() -> Path:
     custom = os.getenv("WOUND_UNET_CHECKPOINT", "")
-    return Path(custom) if custom else (ROOT_DIR / "checkpoints" / "wound_unet.pt")
+    return Path(custom) if custom else _ckpt_path("wound_unet.pt")
 
 
 def _cxr_ckpt_path() -> Path:
     custom = os.getenv("CXR_DENSENET_CHECKPOINT", "")
-    return Path(custom) if custom else (ROOT_DIR / "checkpoints" / "cxr_densenet121.pt")
+    return Path(custom) if custom else _ckpt_path("cxr_densenet121.pt")
+
+
+MODALITY_SPECS: dict[str, dict[str, str]] = {
+    "cxr": {"ckpt": "cxr_densenet121.pt", "metrics": "cxr_metrics.json", "model_id": "ayusethu-cxr-densenet121", "title": "Chest X-Ray (DenseNet-121)"},
+    "ct": {"ckpt": "ct_resnet18.pt", "metrics": "ct_metrics.json", "model_id": "ayusethu-ct-resnet18", "title": "Abdominal CT (ResNet-18 OrganAMNIST)"},
+    "mri": {"ckpt": "brain_mri_resnet18.pt", "metrics": "brain_mri_metrics.json", "model_id": "ayusethu-brain-mri-resnet18", "title": "Brain MRI (ResNet-18 Tumor)"},
+    "skin": {"ckpt": "derma_resnet18.pt", "metrics": "derma_metrics.json", "model_id": "ayusethu-derma-resnet18", "title": "Skin Lesion (ResNet-18 DermaMNIST)"},
+    "ultrasound": {"ckpt": "breast_us_resnet18.pt", "metrics": "breast_us_metrics.json", "model_id": "ayusethu-breast-us-resnet18", "title": "Breast Ultrasound (ResNet-18 BreastMNIST)"},
+}
 
 
 @router.get("/models")
@@ -75,43 +101,98 @@ def list_models():
     wound_ready = _wound_ckpt_path().exists()
     cxr_ready = _cxr_ckpt_path().exists()
     settings = get_settings()
-    return [
+    cv_metrics = _read_metrics_json("cv_wound_metrics.json")
+    wound_metrics = _read_metrics_json("wound_metrics.json")
+    cxr_metrics = _read_metrics_json("cxr_metrics.json")
+    ml_metrics = _read_metrics_json("radiomics_ml_metrics.json")
+    ann_metrics = _read_metrics_json("radiomics_ann_metrics.json")
+
+    items = [
         {
             "modelId": "ayusethu-cv-quality",
+            "paradigm": "CV",
             "version": "1.1.0",
             "task": "image_quality",
             "status": "ready",
-            "description": "OpenCV Laplacian blur, brightness, contrast, orientation & scale-marker pre-check pipeline",
+            "description": "OpenCV Laplacian sharpness, exposure, orientation & LAB a* Otsu erythema baseline",
+            "metrics": cv_metrics,
         },
         {
             "modelId": "ayusethu-wound-unet",
-            "version": "0.2.0",
+            "paradigm": "DL",
+            "version": "1.0.0",
             "task": "wound_segmentation",
             "status": "ready" if wound_ready else "blocked_by_dataset_access",
-            "description": "PyTorch U-Net wound segmentation model (executes real checkpoint when present)",
+            "description": "PyTorch U-Net trained on UWM Wound Segmentation dataset",
+            "metrics": wound_metrics,
         },
         {
             "modelId": "ayusethu-cxr-densenet121",
-            "version": "0.2.0",
+            "paradigm": "CNN",
+            "version": "1.0.0",
             "task": "cxr_classification",
             "status": "ready" if cxr_ready else "blocked_by_dataset_access",
-            "description": "DenseNet-121 + Grad-CAM research pipeline (executes real checkpoint when present)",
+            "description": "DenseNet-121 + Grad-CAM trained on MedMNIST v2 PneumoniaMNIST",
+            "metrics": cxr_metrics,
         },
         {
-            "modelId": settings.GROQ_TEXT_MODEL,
-            "version": "groq-api",
-            "task": "grounded_summary",
-            "status": "ready" if settings.groq_configured else "blocked_by_credentials",
-            "description": "Groq text reasoning & structured extraction adapter",
+            "modelId": "ayusethu-radiomics-ml",
+            "paradigm": "ML",
+            "version": "1.0.0",
+            "task": "radiomics_ensemble",
+            "status": "ready" if _ckpt_path("radiomics_ml.joblib").exists() else "blocked_by_dataset_access",
+            "description": "RandomForest + HistGradientBoosting over 24-dim OpenCV radiomics (CXR & CT)",
+            "metrics": ml_metrics,
         },
         {
-            "modelId": settings.GEMINI_MODEL,
-            "version": "gemini-api",
-            "task": "multimodal_reasoning",
-            "status": "ready" if settings.gemini_configured else "blocked_by_credentials",
-            "description": "Gemini multimodal health-document & image explanation adapter",
+            "modelId": "ayusethu-radiomics-ann",
+            "paradigm": "ANN",
+            "version": "1.0.0",
+            "task": "radiomics_mlp",
+            "status": "ready" if _ckpt_path("radiomics_ann.pt").exists() else "blocked_by_dataset_access",
+            "description": "PyTorch 3-layer RadiomicsANN MLP over 24-dim OpenCV radiomics (CXR & CT)",
+            "metrics": ann_metrics,
         },
     ]
+
+    for mod_key in ("ct", "mri", "skin", "ultrasound"):
+        spec = MODALITY_SPECS[mod_key]
+        ready = _ckpt_path(spec["ckpt"]).exists()
+        items.append(
+            {
+                "modelId": spec["model_id"],
+                "paradigm": "CNN",
+                "version": "1.0.0",
+                "task": f"{mod_key}_classification",
+                "status": "ready" if ready else "blocked_by_dataset_access",
+                "description": f"{spec['title']} + ResNet-18 layer4 Grad-CAM",
+                "metrics": _read_metrics_json(spec["metrics"]),
+            }
+        )
+
+    items.extend(
+        [
+            {
+                "modelId": settings.GROQ_TEXT_MODEL,
+                "paradigm": "LLM",
+                "version": "groq-api",
+                "task": "grounded_summary",
+                "status": "ready" if settings.groq_configured else "blocked_by_credentials",
+                "description": "Groq text reasoning & structured extraction adapter",
+                "metrics": None,
+            },
+            {
+                "modelId": settings.GEMINI_MODEL,
+                "paradigm": "LLM",
+                "version": "gemini-api",
+                "task": "multimodal_reasoning",
+                "status": "ready" if settings.gemini_configured else "blocked_by_credentials",
+                "description": "Gemini multimodal health-document & image explanation adapter",
+                "metrics": None,
+            },
+        ]
+    )
+    return items
 
 
 @router.get("/ai/providers/health")
@@ -284,28 +365,85 @@ async def analyse_wound(
     return result
 
 
-@router.post("/cxr/analyse")
-async def analyse_cxr(
-    file: UploadFile = File(...),
-    study_ref: str = Form(default=""),
-    ctx: AuthContext = Depends(get_current_auth),
-    db: Session = Depends(get_db),
-):
-    raw = await file.read()
-    q = assess_image_quality(raw)
-    ckpt_path = _cxr_ckpt_path()
-    if q.corrupt_image:
-        raise HTTPException(status_code=400, detail="Unable to decode chest radiograph image bytes.")
+def _encode_gradcam_artifact(cam: np.ndarray, size: int = 224) -> list[dict]:
+    cam_u8 = np.uint8(np.clip(cam * 255.0, 0, 255))
+    cam_color = cv2.applyColorMap(cv2.resize(cam_u8, (size, size)), cv2.COLORMAP_JET)
+    ok_png, png_buf = cv2.imencode(".png", cam_color)
+    if not ok_png:
+        return []
+    return [{"kind": "gradcam_heatmap_png", "mimeType": "image/png", "dataBase64": base64.b64encode(png_buf.tobytes()).decode("ascii")}]
 
+
+def _radiomics_consensus(bgr: np.ndarray, modality: str) -> dict | None:
+    """Run classical ML (RandomForest+HGB) & PyTorch ANN (MLP) on 24-dim OpenCV radiomics."""
+    if modality not in ("cxr", "ct"):
+        return None
+    out: dict[str, object] = {}
+    vec = extract_radiomics_24(bgr).reshape(1, -1)
+
+    ml_path = _ckpt_path("radiomics_ml.joblib")
+    if ml_path.exists():
+        try:
+            bundle = joblib.load(ml_path).get(modality)
+            if bundle:
+                x_s = bundle["scaler"].transform(vec)
+                probs = 0.5 * bundle["rf"].predict_proba(x_s)[0] + 0.5 * bundle["hgb"].predict_proba(x_s)[0]
+                top = int(np.argmax(probs))
+                out["mlPrediction"] = {
+                    "modelId": "ayusethu-radiomics-ml",
+                    "label": str(bundle["labels"][top]),
+                    "probability": round(float(probs[top]), 4),
+                }
+        except Exception:
+            pass
+
+    ann_path = _ckpt_path("radiomics_ann.pt")
+    if ann_path.exists():
+        try:
+            bundle = torch.load(ann_path, map_location="cpu", weights_only=True).get(modality)
+            if bundle:
+                mean_arr = np.array(bundle["scaler_mean"], dtype=np.float32)
+                scale_arr = np.where(np.array(bundle["scaler_scale"], dtype=np.float32) == 0, 1.0, np.array(bundle["scaler_scale"], dtype=np.float32))
+                x_s = ((vec - mean_arr) / scale_arr).astype(np.float32)
+                ann = RadiomicsANN(in_features=RADIOMICS_DIM, num_classes=int(bundle["num_classes"]))
+                ann.load_state_dict(bundle["state_dict"])
+                ann.eval()
+                with torch.no_grad():
+                    probs = torch.softmax(ann(torch.from_numpy(x_s)), dim=1)[0].numpy()
+                top = int(np.argmax(probs))
+                out["annPrediction"] = {
+                    "modelId": "ayusethu-radiomics-ann",
+                    "label": str(bundle["labels"][top]),
+                    "probability": round(float(probs[top]), 4),
+                }
+        except Exception:
+            pass
+    return out or None
+
+
+def _run_radiology_inference(raw: bytes, filename: str, modality: str, study_ref: str) -> dict:
+    mod = modality.strip().lower()
+    if mod not in MODALITY_SPECS:
+        raise HTTPException(status_code=400, detail=f"Unsupported imaging modality '{modality}'. Choose one of: cxr, ct, mri, skin, ultrasound.")
+
+    q = assess_image_quality(raw)
+    if q.corrupt_image:
+        raise HTTPException(status_code=400, detail="Unable to decode scan image bytes.")
+
+    spec = MODALITY_SPECS[mod]
+    ckpt_path = _cxr_ckpt_path() if mod == "cxr" else _ckpt_path(spec["ckpt"])
     warnings = list(q.warnings)
+    job_id = f"{mod}-{int(datetime.now(timezone.utc).timestamp())}"
+
     if not ckpt_path.exists():
-        warnings.append("Trained ChestXrayDenseNet checkpoint is missing (blocked by dataset access). No chest X-ray prediction fabricated.")
+        warnings.append(f"Trained {spec['title']} checkpoint is missing. No prediction fabricated.")
         return {
-            "jobId": f"cxr-{int(datetime.now(timezone.utc).timestamp())}",
-            "modelId": "ayusethu-cxr-densenet121",
-            "modelVersion": "0.2.0",
-            "taskName": "cxr_classification",
-            "inputRef": study_ref or (file.filename or "cxr.png"),
+            "jobId": job_id,
+            "modelId": spec["model_id"],
+            "modelVersion": "1.0.0",
+            "taskName": f"{mod}_classification",
+            "modality": mod,
+            "inputRef": study_ref or filename,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "status": "model_unavailable",
             "findings": [],
@@ -316,45 +454,84 @@ async def analyse_cxr(
 
     arr = np.frombuffer(raw, np.uint8)
     bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    rgb = cv2.cvtColor(cv2.resize(bgr, (224, 224)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-    tensor = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0)
-
     state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     labels = list(state.get("labels", ["class_0", "class_1"])) if isinstance(state, dict) else ["class_0", "class_1"]
-    model = ChestXrayDenseNet(num_classes=len(labels), pretrained=False)
-    model.load_state_dict(state["model_state"] if isinstance(state, dict) and "model_state" in state else state)
-    model.eval()
+    weights_dict = state.get("state_dict") or state.get("model_state") or state if isinstance(state, dict) else state
 
-    with torch.no_grad():
-        logits = model(tensor)
-        probs = torch.softmax(logits, dim=1)[0].tolist()
+    if mod == "cxr":
+        rgb = cv2.cvtColor(cv2.resize(bgr, (224, 224)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        tensor = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0)
+        model = ChestXrayDenseNet(num_classes=len(labels), pretrained=False)
+        model.load_state_dict(weights_dict)
+        model.eval()
+        with torch.no_grad():
+            probs = torch.softmax(model(tensor), dim=1)[0].tolist()
+        top_idx = int(np.argmax(probs))
+        cam = compute_gradcam(model, tensor.clone().requires_grad_(True), class_idx=top_idx)
+    else:
+        img_size = int(state.get("img_size", 96)) if isinstance(state, dict) else 96
+        rgb = cv2.cvtColor(cv2.resize(bgr, (img_size, img_size)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        tensor = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0)
+        mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+        std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        tensor_norm = (tensor - mean) / std
+        model = MedicalResNet18(num_classes=len(labels), pretrained=False)
+        model.load_state_dict(weights_dict)
+        model.eval()
+        with torch.no_grad():
+            probs = torch.softmax(model(tensor_norm), dim=1)[0].tolist()
+        top_idx = int(np.argmax(probs))
+        cam = compute_resnet_gradcam(model, tensor_norm.clone().requires_grad_(True), class_idx=top_idx)
 
-    top_idx = int(np.argmax(probs))
-    cam = compute_gradcam(model, tensor.clone().requires_grad_(True), class_idx=top_idx)
-    cam_u8 = np.uint8(np.clip(cam * 255.0, 0, 255))
-    cam_color = cv2.applyColorMap(cv2.resize(cam_u8, (224, 224)), cv2.COLORMAP_JET)
-    ok_png, png_buf = cv2.imencode(".png", cam_color)
-    artifacts = (
-        [{"kind": "gradcam_heatmap_png", "mimeType": "image/png", "dataBase64": base64.b64encode(png_buf.tobytes()).decode("ascii")}]
-        if ok_png
-        else []
+    artifacts = _encode_gradcam_artifact(cam, size=224)
+    findings = sorted(
+        [{"label": lbl, "probability": round(float(p), 4)} for lbl, p in zip(labels, probs)],
+        key=lambda x: x["probability"],
+        reverse=True,
     )
-    findings = [{"label": lbl, "probability": round(float(p), 4)} for lbl, p in zip(labels, probs)]
-    job_id = f"cxr-{int(datetime.now(timezone.utc).timestamp())}"
-    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="cxr.analyse", resource_type="ai", resource_id=job_id, request_id=ctx.request_id)
+    consensus = _radiomics_consensus(bgr, mod)
     return {
         "jobId": job_id,
-        "modelId": "ayusethu-cxr-densenet121",
-        "modelVersion": "0.2.0",
-        "taskName": "cxr_classification",
-        "inputRef": study_ref or (file.filename or "cxr.png"),
+        "modelId": spec["model_id"],
+        "modelVersion": "1.0.0",
+        "taskName": f"{mod}_classification",
+        "modality": mod,
+        "inputRef": study_ref or filename,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "status": "succeeded",
-        "findings": findings,
+        "findings": findings[:6],
         "outputArtifacts": artifacts,
         "qualityWarnings": warnings,
+        "radiomicsConsensus": consensus,
         "disclaimer": AI_DISCLAIMER,
     }
+
+
+@router.post("/cxr/analyse")
+async def analyse_cxr(
+    file: UploadFile = File(...),
+    study_ref: str = Form(default=""),
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    raw = await file.read()
+    res = _run_radiology_inference(raw, file.filename or "cxr.png", "cxr", study_ref)
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="cxr.analyse", resource_type="ai", resource_id=str(res["jobId"]), request_id=ctx.request_id)
+    return res
+
+
+@router.post("/radiology/analyse")
+async def analyse_radiology(
+    file: UploadFile = File(...),
+    modality: str = Form(default="cxr"),
+    study_ref: str = Form(default=""),
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    raw = await file.read()
+    res = _run_radiology_inference(raw, file.filename or f"{modality}.png", modality, study_ref)
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action=f"radiology.{modality}", resource_type="ai", resource_id=str(res["jobId"]), request_id=ctx.request_id)
+    return res
 
 
 @router.post("/ai/jobs", status_code=201)

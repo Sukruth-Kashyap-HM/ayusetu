@@ -43,7 +43,7 @@ export const useSessionStore = create<SessionState>()(
       },
       signOut: () => set({ user: null, accessToken: null, isDemo: false, status: 'idle' }),
     }),
-    { name: 'rr-session', storage: createJSONStorage(() => sessionStorage) },
+    { name: 'rr-session', storage: createJSONStorage(() => localStorage) },
   ),
 )
 

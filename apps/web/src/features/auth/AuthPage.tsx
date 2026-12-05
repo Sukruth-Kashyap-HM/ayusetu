@@ -196,7 +196,7 @@ export function AuthPage() {
     navigate('/app')
   }
 
-  const authBadgeText = isFirebaseConfigured ? 'Firebase Auth ready' : isApiConfigured ? 'Backend session ready' : 'Auth unconfigured'
+  const authBadgeText = isApiConfigured ? 'Backend session ready' : isFirebaseConfigured ? 'Firebase Auth ready' : 'Auth unconfigured'
 
   return (
     <AuthShell>
@@ -235,10 +235,12 @@ export function AuthPage() {
                     {isSignup ? 'Create Account' : 'Welcome Back'}
                   </h1>
                   <p className="mt-1 text-xs text-[#9DB4C7]">
-                    {isSignup ? 'Register for patient, community, or facility workflows.' : 'Sign in to access your authorised health records and CareLink transfers.'}
+                    {isSignup
+                      ? 'Create your AYUSETHU account to save health records and run AI checks.'
+                      : 'Sign in to access your health records, wound checks, and scan AI.'}
                   </p>
                 </div>
-                <Badge tone={isFirebaseConfigured || isApiConfigured ? 'success' : 'warning'}>{authBadgeText}</Badge>
+                <Badge tone={isApiConfigured || isFirebaseConfigured ? 'success' : 'warning'}>{authBadgeText}</Badge>
               </div>
 
               {authError && (
@@ -312,9 +314,11 @@ export function AuthPage() {
                     Sign In <ArrowRight />
                   </Button>
 
-                  <Button type="button" variant="outline" className="w-full border-white/15 text-white hover:bg-white/5" onClick={onGoogle}>
-                    Continue with Google {isFirebaseConfigured ? '' : '(requires Firebase config)'}
-                  </Button>
+                  {!isApiConfigured && isFirebaseConfigured && (
+                    <Button type="button" variant="outline" className="w-full border-white/15 text-white hover:bg-white/5" onClick={onGoogle}>
+                      Continue with Google
+                    </Button>
+                  )}
                 </form>
               ) : (
                 <form onSubmit={signupForm.handleSubmit(onSignup)} className="space-y-3.5" noValidate>

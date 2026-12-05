@@ -15,7 +15,7 @@ import { Panel, PanelBody, PanelHeader, Mono } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/input'
-import { PageHeader } from '@/components/feedback/states'
+import { PageHeader, RequireLiveAuthNotice } from '@/components/feedback/states'
 import { api } from '@/services/api/endpoints'
 import { describeError } from '@/services/api/client'
 import { toast } from 'sonner'
@@ -203,6 +203,8 @@ export function ImagingViewerPage() {
           </label>
         }
       />
+
+      <RequireLiveAuthNotice />
 
       {/* Interactive Toolbar — every control works */}
       <Panel>
