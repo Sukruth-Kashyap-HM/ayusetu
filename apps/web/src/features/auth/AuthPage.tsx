@@ -191,7 +191,38 @@ export function AuthPage() {
     }
   }
 
-  const enterDemo = (role: Role = 'patient') => {
+  const [demoLoading, setDemoLoading] = React.useState(false)
+
+  const enterDemo = async (role: Role = 'patient') => {
+    if (isApiConfigured) {
+      setDemoLoading(true)
+      setAuthError(null)
+      const demoEmail = 'demo.patient@example.org'
+      const demoPass = 'DemoPatient!2026'
+      try {
+        let res
+        try {
+          res = await api.auth.login({ email: demoEmail, password: demoPass })
+        } catch {
+          res = await api.auth.signup({
+            full_name: 'Demo Village Patient',
+            email: demoEmail,
+            password: demoPass,
+            requested_role: 'patient',
+            accept_terms: true,
+            accept_privacy: true,
+            ai_consent: true,
+          })
+        }
+        setUser(res.user, { accessToken: res.accessToken, isDemo: false })
+        navigate('/app')
+        return
+      } catch {
+        /* Fallback to offline demo fixtures only if server is unreachable */
+      } finally {
+        setDemoLoading(false)
+      }
+    }
     setUser(demoUser(role), { isDemo: true, accessToken: null })
     navigate('/app')
   }
@@ -457,11 +488,8 @@ export function AuthPage() {
                   Explore UI layouts with labelled fixtures, or sign in above to persist real data in the AYUSETHU database.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="secondary" onClick={() => enterDemo('patient')}>
+                  <Button type="button" size="sm" variant="secondary" loading={demoLoading} onClick={() => enterDemo('patient')}>
                     Enter Demo Workspace
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" className="border-white/15 text-white" onClick={() => enterDemo('clinician')}>
-                    Clinician Demo
                   </Button>
                 </div>
               </div>

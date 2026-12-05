@@ -197,6 +197,7 @@ export interface MedicalRecord {
   uploadedAt: ISODate
   mimeType: string
   byteSize: number
+  sha256?: string
   ocrStatus: 'not_requested' | 'pending' | 'extracted' | 'failed'
   extractedFields?: { key: string; value: string; corrected?: boolean }[]
   tags: string[]

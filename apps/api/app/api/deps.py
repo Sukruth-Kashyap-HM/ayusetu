@@ -48,6 +48,20 @@ def get_current_auth(
     return AuthContext(user=user, session_id=session_id, request_id=rid)
 
 
+def get_optional_auth(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> AuthContext | None:
+    """Return AuthContext when a valid Bearer session exists, otherwise None (for stateless AI/preview routes)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        return get_current_auth(request=request, authorization=authorization, db=db)
+    except HTTPException:
+        return None
+
+
 def require_roles(*allowed: str):
     def _dep(ctx: AuthContext = Depends(get_current_auth)) -> AuthContext:
         if ctx.user.role not in allowed:

@@ -1,7 +1,7 @@
 /**
  * Typed FastAPI client contracts covering AYUSETHU §8 / §13 endpoints.
  */
-import { apiRequest } from './client'
+import { apiDownloadBlob, apiRequest } from './client'
 import type {
   AIResult,
   AITask,
@@ -55,6 +55,8 @@ export interface SpecialistItem {
   consultationType: string
   verificationStatus: string
   source?: string
+  officialUrl?: string
+  isPublicDesk?: boolean
   lastVerifiedAt?: string
 }
 
@@ -320,7 +322,11 @@ export const api = {
   },
   records: {
     list: (o?: Sig) => apiRequest<MedicalRecord[]>('/api/v1/records', o),
-    upload: (form: FormData) => apiRequest<MedicalRecord>('/api/v1/records/upload', { method: 'POST', body: form }),
+    upload: (form: FormData) => apiRequest<MedicalRecord>('/api/v1/records/upload', { method: 'POST', body: form, timeoutMs: 60_000 }),
+    patch: (id: string, body: { title?: string; folder?: string; extracted_fields?: { key: string; value: string; corrected?: boolean }[] }) =>
+      apiRequest<MedicalRecord>(`/api/v1/records/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    delete: (id: string) => apiRequest<{ deleted: boolean }>(`/api/v1/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    downloadBlob: (id: string) => apiDownloadBlob(`/api/v1/records/${encodeURIComponent(id)}/download`),
   },
   shares: {
     list: (o?: Sig) => apiRequest<ShareGrant[]>('/api/v1/shares', o),

@@ -181,9 +181,17 @@ export function SpecialistsPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge tone="success">{sp.verificationStatus}</Badge>
-                        <Button size="sm" variant={isFav ? 'secondary' : 'outline'} onClick={() => toggleFav(sp.id)}>
-                          <Heart className={isFav ? 'fill-current' : ''} /> {isFav ? 'Saved' : 'Save'}
-                        </Button>
+                        {sp.isPublicDesk && sp.officialUrl ? (
+                          <Button size="sm" variant="outline" asChild>
+                            <a href={sp.officialUrl} target="_blank" rel="noopener noreferrer">
+                              Official Portal <ExternalLink className="size-3.5" />
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant={isFav ? 'secondary' : 'outline'} onClick={() => toggleFav(sp.id)}>
+                            <Heart className={isFav ? 'fill-current' : ''} /> {isFav ? 'Saved' : 'Save'}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   )
@@ -214,7 +222,7 @@ export function SpecialistsPage() {
               <div className="space-y-1">
                 <Label htmlFor="sp-type">Consultation workflow</Label>
                 <NativeSelect id="sp-type" value={ctype} onChange={(e) => setCtype(e.target.value)}>
-                  <option value="async_review">Async study review (CareLink)</option>
+                  <option value="async_review">Async scan review</option>
                   <option value="video_scheduled">Scheduled telemedicine</option>
                   <option value="in_person">In-person facility outpatient</option>
                 </NativeSelect>

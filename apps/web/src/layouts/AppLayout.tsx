@@ -10,16 +10,18 @@ import { NativeSelect } from '@/components/ui/input'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore, type Locale } from '@/stores/ui'
 import { LOCALE_LABELS } from '@/lib/i18n'
+import { isApiConfigured } from '@/lib/env'
 import { pageVariants } from '@/animations/presets'
 
 export function AppLayout() {
   const user = useSessionStore((s) => s.user)
+  const accessToken = useSessionStore((s) => s.accessToken)
   const isDemo = useSessionStore((s) => s.isDemo)
   const locale = useUiStore((s) => s.locale)
   const setLocale = useUiStore((s) => s.setLocale)
   const location = useLocation()
 
-  if (!user) {
+  if (!user || (isApiConfigured && !isDemo && !accessToken)) {
     return <Navigate to="/auth/login" replace state={{ from: location.pathname }} />
   }
 

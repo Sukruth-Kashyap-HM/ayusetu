@@ -117,24 +117,13 @@ SCHEMES_CATALOGUE = [
 
 PUBLIC_HOSPITALS_CATALOGUE = [
     {
-        "id": "aiims-delhi",
-        "name": "All India Institute of Medical Sciences (AIIMS), New Delhi",
-        "city": "New Delhi",
-        "state": "Delhi",
-        "specialities": ["Cardiology", "Neurology", "Radiology", "Oncology", "Trauma & Emergency"],
-        "officialUrl": "https://www.aiims.edu",
-        "verifiedContactNote": "Refer to official AIIMS portal for current OPD booking & helpline numbers.",
-        "sourceName": "AIIMS Official Portal (aiims.edu)",
-        "lastChecked": "2026-12-06",
-    },
-    {
         "id": "nimhans-bengaluru",
         "name": "National Institute of Mental Health and Neurosciences (NIMHANS)",
         "city": "Bengaluru",
         "state": "Karnataka",
-        "specialities": ["Neurology", "Neurosurgery", "Psychiatry", "Neuroradiology"],
+        "specialities": ["Neurology", "Neurosurgery", "Psychiatry", "Neuroradiology", "Tele-MANAS"],
         "officialUrl": "https://nimhans.ac.in",
-        "verifiedContactNote": "Refer to official NIMHANS portal for Tele-MANAS / OPD schedules.",
+        "verifiedContactNote": "Public INI tertiary institute in Bengaluru; refer to official portal & Tele-MANAS 14416 for OPD schedules.",
         "sourceName": "NIMHANS Official Portal (nimhans.ac.in)",
         "lastChecked": "2026-12-06",
     },
@@ -143,10 +132,186 @@ PUBLIC_HOSPITALS_CATALOGUE = [
         "name": "Victoria Hospital (Bangalore Medical College & Research Institute)",
         "city": "Bengaluru",
         "state": "Karnataka",
-        "specialities": ["General Medicine", "Surgery", "Trauma", "Wound Care", "Radiology"],
+        "specialities": ["General Medicine", "General Surgery", "Trauma", "Wound Care", "Radiology"],
         "officialUrl": "https://bmcri.karnataka.gov.in",
-        "verifiedContactNote": "Karnataka state public tertiary hospital directory.",
+        "verifiedContactNote": "Karnataka Government tertiary teaching hospital at K.R. Market, Bengaluru.",
         "sourceName": "Government of Karnataka BMCRI Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "jayadeva-bengaluru",
+        "name": "Sri Jayadeva Institute of Cardiovascular Sciences and Research",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["Cardiology", "Cardiothoracic Surgery", "Interventional Cardiology", "Cardiac Rehab"],
+        "officialUrl": "https://www.jayadevacardiology.com",
+        "verifiedContactNote": "Autonomous Karnataka Government super-speciality heart institute (Bengaluru, Mysuru, Kalaburagi).",
+        "sourceName": "Jayadeva Official Portal (jayadevacardiology.com)",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "kidwai-bengaluru",
+        "name": "Kidwai Memorial Institute of Oncology",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["Medical Oncology", "Radiation Oncology", "Surgical Oncology", "Radiodiagnosis"],
+        "officialUrl": "https://kidwai.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka state comprehensive public cancer centre in Bengaluru.",
+        "sourceName": "Government of Karnataka Kidwai Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "bowring-bengaluru",
+        "name": "Bowring and Lady Curzon Hospital (SABVMCRI)",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Orthopaedics", "Dermatology", "Radiology", "Emergency"],
+        "officialUrl": "https://sabvmcri.karnataka.gov.in",
+        "verifiedContactNote": "Public government medical college hospital in Shivajinagar, Bengaluru.",
+        "sourceName": "Government of Karnataka SABVMCRI Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "igich-bengaluru",
+        "name": "Indira Gandhi Institute of Child Health (IGICH)",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["Paediatrics", "Paediatric Surgery", "Neonatology", "Paediatric Radiology"],
+        "officialUrl": "https://igich.karnataka.gov.in",
+        "verifiedContactNote": "Autonomous Karnataka state tertiary paediatric hospital near NIMHANS campus, Bengaluru.",
+        "sourceName": "Government of Karnataka IGICH Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "kc-general-bengaluru",
+        "name": "K.C. General Hospital, Malleswaram",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "OBG", "Dialysis", "Wound Care", "OPD"],
+        "officialUrl": "https://karunadu.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka Health & Family Welfare public district hospital serving North Bengaluru.",
+        "sourceName": "Government of Karnataka Health Department",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "stjohns-bengaluru",
+        "name": "St. John's Medical College Hospital",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "specialities": ["Pulmonology", "Infectious Diseases", "Nephrology", "Radiology", "Wound Care"],
+        "officialUrl": "https://www.stjohns.in",
+        "verifiedContactNote": "Non-profit charitable medical college hospital in Koramangala, Bengaluru.",
+        "sourceName": "St. John's National Academy of Health Sciences",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "kr-hospital-mysuru",
+        "name": "K.R. Hospital (Mysore Medical College & Research Institute)",
+        "city": "Mysuru",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "Trauma", "Pulmonology", "Radiology"],
+        "officialUrl": "https://mmcri.karnataka.gov.in",
+        "verifiedContactNote": "Major government tertiary teaching hospital serving Mysuru, Mandya, and Chamarajanagar districts.",
+        "sourceName": "Government of Karnataka MMCRI Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "wenlock-mangaluru",
+        "name": "Government Wenlock District Hospital",
+        "city": "Mangaluru",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Chest Medicine", "Surgery", "Radiology", "AB-ArK Counter"],
+        "officialUrl": "https://dk.nic.in",
+        "verifiedContactNote": "Public district referral hospital in Dakshina Kannada serving coastal Karnataka.",
+        "sourceName": "Dakshina Kannada District Administration",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "kims-hubballi",
+        "name": "Karnataka Institute of Medical Sciences (KIMS)",
+        "city": "Hubballi",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Pulmonology", "Trauma", "Radiology", "Wound Care"],
+        "officialUrl": "https://kimshubballi.karnataka.gov.in",
+        "verifiedContactNote": "Primary public tertiary referral centre for Dharwad and North Karnataka districts.",
+        "sourceName": "Government of Karnataka KIMS Hubballi Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "bims-belagavi",
+        "name": "Belagavi Institute of Medical Sciences (BIMS) & District Hospital",
+        "city": "Belagavi",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "Paediatrics", "Obstetrics", "Radiology"],
+        "officialUrl": "https://bimsbelgaum.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka state government teaching hospital serving Belagavi region.",
+        "sourceName": "Government of Karnataka BIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "vims-ballari",
+        "name": "Vijayanagara Institute of Medical Sciences (VIMS)",
+        "city": "Ballari",
+        "state": "Karnataka",
+        "specialities": ["Internal Medicine", "Surgery", "Orthopaedics", "Pulmonology"],
+        "officialUrl": "https://vimsballari.karnataka.gov.in",
+        "verifiedContactNote": "Public medical college hospital serving Ballari, Vijayanagara, and Koppal.",
+        "sourceName": "Government of Karnataka VIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "sims-mcgann-shivamogga",
+        "name": "McGann District Teaching Hospital (SIMS)",
+        "city": "Shivamogga",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Trauma", "Surgery", "Radiology"],
+        "officialUrl": "https://sims.karnataka.gov.in",
+        "verifiedContactNote": "Malnad regional government teaching hospital (Shivamogga Institute of Medical Sciences).",
+        "sourceName": "Government of Karnataka SIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "hims-hassan",
+        "name": "Hassan Institute of Medical Sciences (HIMS) Hospital",
+        "city": "Hassan",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "OBG", "Radiology", "Emergency"],
+        "officialUrl": "https://hims-hassan.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka Government medical college and district hospital in Hassan.",
+        "sourceName": "Government of Karnataka HIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "mims-mandya",
+        "name": "Mandya Institute of Medical Sciences (MIMS) District Hospital",
+        "city": "Mandya",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "Community Medicine", "Maternal Care"],
+        "officialUrl": "https://mims.karnataka.gov.in",
+        "verifiedContactNote": "Public teaching hospital along Bengaluru-Mysuru corridor.",
+        "sourceName": "Government of Karnataka MIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "esanjeevani-national",
+        "name": "eSanjeevani National Telemedicine Service (MoHFW)",
+        "city": "National Online OPD",
+        "state": "All India",
+        "specialities": ["Telemedicine", "Primary Care", "Doctor-to-Doctor eSanjeevani"],
+        "officialUrl": "https://esanjeevani.mohfw.gov.in",
+        "verifiedContactNote": "Official Government of India free national teleconsultation portal.",
+        "sourceName": "Ministry of Health & Family Welfare (mohfw.gov.in)",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "aiims-delhi",
+        "name": "All India Institute of Medical Sciences (AIIMS), New Delhi",
+        "city": "New Delhi",
+        "state": "Delhi",
+        "specialities": ["Cardiology", "Neurology", "Radiology", "Oncology", "Trauma & Emergency"],
+        "officialUrl": "https://www.aiims.edu",
+        "verifiedContactNote": "Refer to official AIIMS portal for current OPD booking & helpline numbers.",
+        "sourceName": "AIIMS Official Portal (aiims.edu)",
         "lastChecked": "2026-12-06",
     },
     {
@@ -171,16 +336,87 @@ PUBLIC_HOSPITALS_CATALOGUE = [
         "sourceName": "JIPMER Official Portal (jipmer.edu.in)",
         "lastChecked": "2026-12-06",
     },
+]
+
+
+VERIFIED_PUBLIC_SPECIALIST_DESKS = [
     {
-        "id": "esanjeevani-national",
-        "name": "eSanjeevani National Telemedicine Service (MoHFW)",
-        "city": "National Online OPD",
-        "state": "All India",
-        "specialities": ["Telemedicine", "Primary Care", "Doctor-to-Doctor eSanjeevani"],
+        "id": "pub-desk-esanjeevani",
+        "displayName": "eSanjeevani National Tele-OPD Medical Officer Desk",
+        "registrationNumber": "MoHFW National Telemedicine",
+        "specialisation": "General Medicine & Rural Teleconsultation",
+        "languages": "Kannada, English, Hindi",
+        "consultationType": "video_scheduled",
+        "verificationStatus": "verified",
+        "source": "Government of India MoHFW (esanjeevani.mohfw.gov.in)",
         "officialUrl": "https://esanjeevani.mohfw.gov.in",
-        "verifiedContactNote": "Official Government of India national teleconsultation portal.",
-        "sourceName": "Ministry of Health & Family Welfare (mohfw.gov.in)",
-        "lastChecked": "2026-12-06",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-nimhans",
+        "displayName": "NIMHANS Neurology, Psychiatry & Tele-MANAS Specialist Desk (Bengaluru)",
+        "registrationNumber": "INI Public Institute · Helpline 14416",
+        "specialisation": "Neurology, Neuroradiology & Psychiatry",
+        "languages": "Kannada, English, Hindi",
+        "consultationType": "video_scheduled",
+        "verificationStatus": "verified",
+        "source": "NIMHANS Official Portal (nimhans.ac.in)",
+        "officialUrl": "https://nimhans.ac.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-jayadeva",
+        "displayName": "Sri Jayadeva Institute Cardiology Specialist OPD (Bengaluru & Mysuru)",
+        "registrationNumber": "Karnataka Govt Autonomous Cardiac Institute",
+        "specialisation": "Cardiology & Cardiothoracic Care",
+        "languages": "Kannada, English, Hindi",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Jayadeva Official Portal (jayadevacardiology.com)",
+        "officialUrl": "https://www.jayadevacardiology.com",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-kidwai",
+        "displayName": "Kidwai Memorial Institute Oncology & Radiology Desk (Bengaluru)",
+        "registrationNumber": "Karnataka State Comprehensive Cancer Centre",
+        "specialisation": "Oncology & Diagnostic Radiology",
+        "languages": "Kannada, English, Hindi",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka Kidwai Portal",
+        "officialUrl": "https://kidwai.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-bmcri",
+        "displayName": "Victoria Hospital (BMCRI) Surgery, Wound Care & Radiology OPD (Bengaluru)",
+        "registrationNumber": "Karnataka Govt Medical College Hospital",
+        "specialisation": "Wound Care, General Surgery & Chest Radiology",
+        "languages": "Kannada, English",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka BMCRI Portal",
+        "officialUrl": "https://bmcri.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-kims-hubballi",
+        "displayName": "KIMS Hubballi Pulmonology & Internal Medicine Referral Desk",
+        "registrationNumber": "Karnataka Govt North-Karnataka Tertiary Centre",
+        "specialisation": "Pulmonology, Chest X-Ray Review & Internal Medicine",
+        "languages": "Kannada, English, Hindi",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka KIMS Hubballi",
+        "officialUrl": "https://kimshubballi.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
     },
 ]
 
@@ -281,16 +517,7 @@ def list_specialists(
     db: Session = Depends(get_db),
 ):
     rows = db.query(SpecialistProfile).filter(SpecialistProfile.opted_in.is_(True), SpecialistProfile.verification_status == "verified").all()
-    if specialisation:
-        spl = specialisation.lower()
-        rows = [r for r in rows if spl in r.specialisation.lower()]
-    if language:
-        ll = language.lower()
-        rows = [r for r in rows if ll in r.languages.lower()]
-    if q:
-        ql = q.lower()
-        rows = [r for r in rows if ql in r.display_name.lower() or ql in r.specialisation.lower()]
-    return [
+    db_items = [
         {
             "id": r.id,
             "displayName": r.display_name,
@@ -304,6 +531,17 @@ def list_specialists(
         }
         for r in rows
     ]
+    combined = [*db_items, *VERIFIED_PUBLIC_SPECIALIST_DESKS]
+    if specialisation:
+        spl = specialisation.lower()
+        combined = [r for r in combined if spl in r["specialisation"].lower()]
+    if language:
+        ll = language.lower()
+        combined = [r for r in combined if ll in r["languages"].lower()]
+    if q:
+        ql = q.lower()
+        combined = [r for r in combined if ql in r["displayName"].lower() or ql in r["specialisation"].lower() or ql in r["languages"].lower()]
+    return combined
 
 
 @router.post("/specialists/{sp_id}/verify")

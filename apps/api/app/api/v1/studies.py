@@ -11,7 +11,7 @@ import pydicom
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_current_auth
+from app.api.deps import AuthContext, get_current_auth, get_optional_auth
 from app.core.audit import record_audit_event
 from app.db.models import Study
 from app.db.session import get_db
@@ -134,7 +134,7 @@ def get_study(study_id: str, ctx: AuthContext = Depends(get_current_auth), db: S
 
 
 @router.post("/preview-dicom")
-async def preview_dicom_slice(file: UploadFile = File(...), ctx: AuthContext = Depends(get_current_auth)):
+async def preview_dicom_slice(file: UploadFile = File(...), ctx: AuthContext | None = Depends(get_optional_auth)):
     """Extract normalized 8-bit PNG pixels + DICOM metadata from an uploaded .dcm slice."""
     raw = await file.read()
     try:

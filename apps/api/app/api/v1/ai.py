@@ -18,7 +18,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_current_auth
+from app.api.deps import AuthContext, get_current_auth, get_optional_auth
 from app.api.v1.documents import save_encrypted_document
 from app.core.ai_providers import generate_with_fallback
 from app.core.audit import record_audit_event
@@ -269,7 +269,7 @@ async def analyse_wound(
     photo_ref: str = Form(default=""),
     location: str = Form(default=""),
     scale_reference: bool = Form(default=False),
-    ctx: AuthContext = Depends(get_current_auth),
+    ctx: AuthContext | None = Depends(get_optional_auth),
     db: Session = Depends(get_db),
 ):
     if file is None:
@@ -361,7 +361,15 @@ async def analyse_wound(
             "maskCoveragePercent": mask_coverage_pct,
         },
     }
-    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="wound.analyse", resource_type="ai", resource_id=result["jobId"], request_id=ctx.request_id)
+    record_audit_event(
+        db,
+        actor_id=ctx.user.id if ctx else "anonymous",
+        actor_label=ctx.user.email if ctx else "anonymous_preview",
+        action="wound.analyse",
+        resource_type="ai",
+        resource_id=result["jobId"],
+        request_id=ctx.request_id if ctx else "",
+    )
     return result
 
 
@@ -511,12 +519,20 @@ def _run_radiology_inference(raw: bytes, filename: str, modality: str, study_ref
 async def analyse_cxr(
     file: UploadFile = File(...),
     study_ref: str = Form(default=""),
-    ctx: AuthContext = Depends(get_current_auth),
+    ctx: AuthContext | None = Depends(get_optional_auth),
     db: Session = Depends(get_db),
 ):
     raw = await file.read()
     res = _run_radiology_inference(raw, file.filename or "cxr.png", "cxr", study_ref)
-    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="cxr.analyse", resource_type="ai", resource_id=str(res["jobId"]), request_id=ctx.request_id)
+    record_audit_event(
+        db,
+        actor_id=ctx.user.id if ctx else "anonymous",
+        actor_label=ctx.user.email if ctx else "anonymous_preview",
+        action="cxr.analyse",
+        resource_type="ai",
+        resource_id=str(res["jobId"]),
+        request_id=ctx.request_id if ctx else "",
+    )
     return res
 
 
@@ -525,12 +541,20 @@ async def analyse_radiology(
     file: UploadFile = File(...),
     modality: str = Form(default="cxr"),
     study_ref: str = Form(default=""),
-    ctx: AuthContext = Depends(get_current_auth),
+    ctx: AuthContext | None = Depends(get_optional_auth),
     db: Session = Depends(get_db),
 ):
     raw = await file.read()
     res = _run_radiology_inference(raw, file.filename or f"{modality}.png", modality, study_ref)
-    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action=f"radiology.{modality}", resource_type="ai", resource_id=str(res["jobId"]), request_id=ctx.request_id)
+    record_audit_event(
+        db,
+        actor_id=ctx.user.id if ctx else "anonymous",
+        actor_label=ctx.user.email if ctx else "anonymous_preview",
+        action=f"radiology.{modality}",
+        resource_type="ai",
+        resource_id=str(res["jobId"]),
+        request_id=ctx.request_id if ctx else "",
+    )
     return res
 
 

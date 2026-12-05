@@ -102,6 +102,30 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
   }
 }
 
+export async function apiDownloadBlob(path: string): Promise<{ blob: Blob; filename: string }> {
+  const apiBase = getApiBaseUrl()
+  if (!apiBase) throw new ServiceNotConfiguredError('AYUSETHU API (VITE_API_BASE_URL)')
+  const token = await tokenProvider()
+  const res = await fetch(`${apiBase}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  })
+  if (!res.ok) {
+    throw new ApiError({
+      message: res.status === 401 ? 'Session expired — please Sign In again.' : `Download failed (${res.status})`,
+      status: res.status,
+      code: `http_${res.status}`,
+    })
+  }
+  const cd = res.headers.get('Content-Disposition') ?? ''
+  const match = cd.match(/filename="([^"]+)"/)
+  const filename = match?.[1] ?? 'document.bin'
+  return { blob: await res.blob(), filename }
+}
+
 export function describeError(err: unknown): string {
   if (err instanceof ApiError) return err.message
   if (err instanceof Error) return err.message

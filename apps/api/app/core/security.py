@@ -139,7 +139,11 @@ ALLOWED_UPLOAD_MIMES = {
     "image/jpeg",
     "image/png",
     "image/webp",
+    "image/bmp",
+    "image/tiff",
+    "image/gif",
     "application/dicom",
+    "text/plain",
     "text/csv",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "audio/webm",
@@ -147,6 +151,7 @@ ALLOWED_UPLOAD_MIMES = {
     "audio/mpeg",
     "video/mp4",
     "application/octet-stream",
+    "",
 }
 
 BLOCKED_EXTENSIONS = {".exe", ".bat", ".cmd", ".ps1", ".sh", ".js", ".vbs", ".dll", ".msi", ".jar", ".php", ".py", ".zip", ".rar", ".7z"}

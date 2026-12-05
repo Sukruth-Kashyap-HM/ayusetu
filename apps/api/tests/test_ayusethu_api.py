@@ -590,3 +590,52 @@ def test_multimodal_radiology_and_models_inventory(client: TestClient):
     assert cj["status"] in ("succeeded", "model_unavailable")
 
 
+def test_unauth_analysis_vault_roundtrip_and_karnataka_directory(client: TestClient):
+    img = np.full((128, 128, 3), 140, dtype=np.uint8)
+    cv2.circle(img, (64, 64), 24, (90, 90, 200), -1)
+    _, png = cv2.imencode(".png", img)
+
+    # Stateless AI endpoints must work cleanly even without Authorization header
+    unauth_rad = client.post(
+        "/api/v1/radiology/analyse",
+        files={"file": ("cxr.png", png.tobytes(), "image/png")},
+        data={"modality": "cxr"},
+    )
+    assert unauth_rad.status_code == 200 and unauth_rad.json()["status"] in ("succeeded", "model_unavailable")
+
+    unauth_wound = client.post(
+        "/api/v1/wound/analyse",
+        files={"file": ("wound.png", png.tobytes(), "image/png")},
+        data={"scale_reference": "false"},
+    )
+    assert unauth_wound.status_code == 200
+
+    # Encrypted Document Vault upload -> list -> download -> delete roundtrip
+    tok, _ = _signup_and_login(client, "vaultcheck@example.org")
+    up = client.post(
+        "/api/v1/records/upload",
+        headers={"Authorization": f"Bearer {tok}"},
+        files={"file": ("visit-note.txt", b"Patient BP 120/80 mmHg", "text/plain")},
+        data={"title": "PHC Visit Note", "category": "report", "folder": "Hospital visits", "facility_name": "Victoria Hospital"},
+    )
+    assert up.status_code == 201, up.text
+    rec_id = up.json()["id"]
+
+    listed = client.get("/api/v1/records", headers={"Authorization": f"Bearer {tok}"})
+    assert listed.status_code == 200 and any(r["id"] == rec_id for r in listed.json())
+
+    dl = client.get(f"/api/v1/records/{rec_id}/download", headers={"Authorization": f"Bearer {tok}"})
+    assert dl.status_code == 200 and dl.content == b"Patient BP 120/80 mmHg"
+
+    rm = client.delete(f"/api/v1/records/{rec_id}", headers={"Authorization": f"Bearer {tok}"})
+    assert rm.status_code == 200 and rm.json()["deleted"] is True
+
+    # Expanded Karnataka public hospitals & verified public specialist desks
+    kh = client.get("/api/v1/hospitals?state=Karnataka")
+    assert kh.status_code == 200 and len(kh.json()) >= 15
+
+    sp = client.get("/api/v1/specialists")
+    assert sp.status_code == 200 and len(sp.json()) >= 6
+
+
+
