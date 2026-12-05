@@ -1,0 +1,41 @@
+services:
+  redis-ephemeral:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-ayusethu_minio_user}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-change_this_minio_password}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  orthanc:
+    image: orthancteam/orthanc:latest
+    ports:
+      - "8042:8042"
+      - "4242:4242"
+    environment:
+      ORTHANC__NAME: AYUSETHU_DICOM
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+    volumes:
+      - orthanc_data:/var/lib/orthanc/db
+
+  coturn:
+    image: coturn/coturn:latest
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+    command: ["-n", "--log-file=stdout", "--use-auth-secret", "--static-auth-secret=${TURN_SHARED_SECRET:-dev_turn_secret_change_me}"]
+
+volumes:
+  minio_data:
+  orthanc_data:

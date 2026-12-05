@@ -44,7 +44,7 @@ function requestId(): string {
 }
 
 export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  if (!env.apiBaseUrl) throw new ServiceNotConfiguredError('RAD-RELAY API (VITE_API_BASE_URL)')
+  if (!env.apiBaseUrl) throw new ServiceNotConfiguredError('AYUSETHU API (VITE_API_BASE_URL)')
 
   const { body, timeoutMs = 20_000, idempotencyKey, signal, headers, ...rest } = opts
   const controller = new AbortController()

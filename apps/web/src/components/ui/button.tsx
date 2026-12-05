@@ -5,13 +5,13 @@ import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export const buttonVariants = cva(
-  'relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-[background-color,box-shadow,transform,color,border-color] duration-200 ease-out active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+  'group relative inline-flex select-none items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-full font-medium transition-[background-color,box-shadow,transform,color,border-color] duration-250 ease-out hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:transition-transform [&_svg]:duration-200 group-hover:[&_svg]:translate-x-0.5',
   {
     variants: {
       variant: {
         primary:
-          'bg-primary text-primary-foreground shadow-[0_8px_24px_-8px_color-mix(in_oklab,var(--rr-aurora)_70%,transparent)] hover:shadow-[0_10px_32px_-6px_color-mix(in_oklab,var(--rr-aurora)_85%,transparent)] hover:brightness-110',
-        secondary: 'glass text-foreground hover:bg-[color-mix(in_oklab,var(--glass-bg)_70%,var(--rr-aurora)_8%)]',
+          'bg-primary text-primary-foreground shadow-[0_12px_28px_-10px_color-mix(in_oklab,var(--rr-aurora)_65%,transparent)] hover:shadow-[0_16px_36px_-8px_color-mix(in_oklab,var(--rr-aurora)_78%,transparent)] hover:brightness-105',
+        secondary: 'glass text-foreground hover:bg-accent/55 hover:border-border-strong',
         outline: 'border border-border-strong bg-transparent text-foreground hover:border-primary/60 hover:bg-primary/5',
         ghost: 'text-foreground hover:bg-muted',
         danger: 'bg-danger text-white hover:brightness-110',

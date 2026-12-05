@@ -1,0 +1,16 @@
+{
+  "samples_train": 450,
+  "samples_test": 150,
+  "deterministic_baseline": {
+    "mae_mbps": 2.529,
+    "rmse_mbps": 2.902
+  },
+  "ridge_baseline": {
+    "mae_mbps": 0.2759,
+    "rmse_mbps": 0.3715
+  },
+  "pytorch_mlp": {
+    "mae_mbps": 0.2431,
+    "rmse_mbps": 0.3118
+  }
+}

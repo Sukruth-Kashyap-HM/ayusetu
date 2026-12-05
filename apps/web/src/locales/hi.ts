@@ -1,11 +1,11 @@
 import type { MessageKey } from './en'
 
-/** Hindi — navigation chrome. Requires native-speaker review before release. */
 export const hi: Partial<Record<MessageKey, string>> = {
   'nav.overview': 'अवलोकन',
   'nav.dashboard': 'डैशबोर्ड',
-  'nav.medicalIntelligence': 'चिकित्सा इंटेलिजेंस',
-  'nav.connectedCare': 'जुड़ी हुई देखभाल',
+  'nav.medicalIntelligence': 'मेडिकल इंटेलिजेंस',
+  'nav.connectedCare': 'कनेक्टेड केयर',
+  'nav.specialists': 'विशेषज्ञ',
   'nav.personal': 'व्यक्तिगत',
   'nav.appointments': 'अपॉइंटमेंट',
   'nav.goals': 'स्वास्थ्य लक्ष्य',
@@ -27,4 +27,9 @@ export const hi: Partial<Record<MessageKey, string>> = {
   'greeting.morning': 'सुप्रभात',
   'greeting.afternoon': 'नमस्कार',
   'greeting.evening': 'शुभ संध्या',
+  'hero.titleLine1': 'आपका स्वास्थ्य।',
+  'hero.titleLine2': 'फिर से जुड़ा।',
+  'hero.ctaImage': 'मेडिकल इमेज विश्लेषण',
+  'hero.ctaRecords': 'मेडिकल रिकॉर्ड देखें',
+  'hero.ctaSpecialist': 'विशेषज्ञ से जुड़ें',
 }

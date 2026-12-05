@@ -6,72 +6,77 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ------------------------------------------------------------------
-   RAD-RELAY design tokens
-   Brand: Obsidian Teal + Pearl White base, Aurora Cyan as the single
-   signature accent (Electric Blue as a supporting data colour).
+   AYUSETHU Luxury 60–30–10 Design Tokens
+   Light: 60% Polar White (#FFFFFF), 30% Glacier Blue (#D6E7F2),
+          10% Racing Red (#E4002B), deep navy & charcoal typography.
+   Dark:  Deep near-black navy (#060D1A), Glacier translucent glass,
+          controlled Racing Red (#E4002B) highlights.
    ------------------------------------------------------------------ */
 :root {
-  /* Raw palette */
-  --rr-obsidian: #07161c;
-  --rr-ocean: #102b36;
-  --rr-aurora: #37d8c5;
-  --rr-electric: #398cff;
-  --rr-pearl: #f4f8ff;
-  --rr-silver: #a4b8be;
-  --rr-success: #22c55e;
-  --rr-warning: #f59e0b;
-  --rr-error: #ef4444;
+  --rr-obsidian: #060d1a;
+  --rr-ocean: #0d1c33;
+  --rr-aurora: #e4002b; /* Racing Red accent */
+  --rr-glacier: #d6e7f2;
+  --rr-electric: #1e4e79;
+  --rr-pearl: #ffffff;
+  --rr-silver: #5b6e82;
+  --rr-success: #15803d;
+  --rr-warning: #b45309;
+  --rr-error: #dc2626;
 
-  /* Semantic — light theme */
-  --background: #f4f8ff;
-  --background-elevated: #ffffff;
-  --foreground: #07161c;
-  --muted: #e6eef2;
-  --muted-foreground: #4a6169;
-  --card: rgba(255, 255, 255, 0.72);
+  /* Semantic — Luxury Light Theme (default) */
+  --background: #ffffff;
+  --background-elevated: #f5f9fc;
+  --foreground: #0b172a;
+  --muted: #eaf2f8;
+  --muted-foreground: #475569;
+  --card: rgba(255, 255, 255, 0.78);
   --card-solid: #ffffff;
-  --border: rgba(7, 22, 28, 0.1);
-  --border-strong: rgba(7, 22, 28, 0.18);
-  --input: rgba(7, 22, 28, 0.14);
-  --primary: #0f9e8e; /* aurora darkened for AA contrast on pearl */
+  --border: rgba(11, 23, 42, 0.1);
+  --border-strong: rgba(11, 23, 42, 0.2);
+  --input: rgba(11, 23, 42, 0.14);
+  --primary: #e4002b;
   --primary-foreground: #ffffff;
-  --accent: #37d8c5;
-  --secondary: #2f6fd1;
-  --ring: #0f9e8e;
+  --accent: #d6e7f2;
+  --secondary: #1e4e79;
+  --ring: #e4002b;
   --success: #15803d;
   --warning: #b45309;
-  --danger: #c62828;
-  --glass-bg: rgba(255, 255, 255, 0.62);
-  --glass-border: rgba(255, 255, 255, 0.75);
-  --glass-highlight: rgba(255, 255, 255, 0.9);
-  --glass-shadow: 0 24px 60px -24px rgba(16, 43, 54, 0.28);
-  --scrim: rgba(244, 248, 255, 0.85);
+  --danger: #dc2626;
+
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(214, 231, 242, 0.9);
+  --glass-highlight: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 24px 60px -24px rgba(11, 23, 42, 0.16);
+  --scrim: rgba(214, 231, 242, 0.72);
 }
 
 .dark {
-  --background: #07161c;
-  --background-elevated: #0b1f27;
-  --foreground: #f4f8ff;
-  --muted: #102b36;
-  --muted-foreground: #a4b8be;
-  --card: rgba(16, 43, 54, 0.55);
-  --card-solid: #0d232c;
-  --border: rgba(164, 184, 190, 0.14);
-  --border-strong: rgba(164, 184, 190, 0.26);
-  --input: rgba(164, 184, 190, 0.2);
-  --primary: #37d8c5;
-  --primary-foreground: #04161a;
-  --accent: #37d8c5;
-  --secondary: #398cff;
-  --ring: #37d8c5;
+  --rr-silver: #9db4c7;
+  --background: #060d1a;
+  --background-elevated: #0b1628;
+  --foreground: #f8fbff;
+  --muted: #0f1f38;
+  --muted-foreground: #9db4c7;
+  --card: rgba(13, 28, 51, 0.58);
+  --card-solid: #0b1628;
+  --border: rgba(214, 231, 242, 0.13);
+  --border-strong: rgba(214, 231, 242, 0.24);
+  --input: rgba(214, 231, 242, 0.18);
+  --primary: #e4002b;
+  --primary-foreground: #ffffff;
+  --accent: #d6e7f2;
+  --secondary: #7cb3d9;
+  --ring: #e4002b;
   --success: #22c55e;
   --warning: #f59e0b;
   --danger: #ef4444;
-  --glass-bg: rgba(14, 38, 47, 0.52);
-  --glass-border: rgba(164, 220, 225, 0.16);
-  --glass-highlight: rgba(255, 255, 255, 0.08);
-  --glass-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
-  --scrim: rgba(7, 22, 28, 0.82);
+
+  --glass-bg: rgba(12, 24, 44, 0.64);
+  --glass-border: rgba(214, 231, 242, 0.16);
+  --glass-highlight: rgba(214, 231, 242, 0.1);
+  --glass-shadow: 0 28px 80px -28px rgba(0, 0, 0, 0.78);
+  --scrim: rgba(6, 13, 26, 0.8);
 }
 
 @theme inline {
@@ -97,6 +102,7 @@
   --color-obsidian: var(--rr-obsidian);
   --color-ocean: var(--rr-ocean);
   --color-aurora: var(--rr-aurora);
+  --color-glacier: var(--rr-glacier);
   --color-electric: var(--rr-electric);
   --color-pearl: var(--rr-pearl);
   --color-silver: var(--rr-silver);
@@ -151,40 +157,49 @@
     border-radius: 6px;
   }
   ::selection {
-    background: color-mix(in oklab, var(--rr-aurora) 35%, transparent);
+    background: color-mix(in oklab, var(--rr-glacier) 65%, var(--rr-aurora) 20%);
   }
 }
 
 @layer components {
-  /* Liquid-glass surface. Kept restrained: clinical text sits on .surface-solid. */
   .glass {
     background: var(--glass-bg);
     border: 1px solid var(--glass-border);
     box-shadow:
       inset 0 1px 0 var(--glass-highlight),
       var(--glass-shadow);
-    backdrop-filter: blur(22px) saturate(150%);
-    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(145%);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
   }
   .glass-strong {
-    background: color-mix(in oklab, var(--card-solid) 86%, transparent);
+    background: color-mix(in oklab, var(--card-solid) 88%, var(--rr-glacier) 12%);
     border: 1px solid var(--glass-border);
     box-shadow:
       inset 0 1px 0 var(--glass-highlight),
       var(--glass-shadow);
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(28px) saturate(155%);
+    -webkit-backdrop-filter: blur(28px) saturate(155%);
+  }
+  .glacier-atmosphere {
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 25%, rgba(214, 231, 242, 0.85), rgba(214, 231, 242, 0.35) 55%, transparent 82%),
+      linear-gradient(180deg, #e7f1f8 0%, #ffffff 78%);
+  }
+  .dark .glacier-atmosphere {
+    background:
+      radial-gradient(ellipse 75% 55% at 50% 25%, rgba(30, 78, 121, 0.34), rgba(13, 28, 51, 0.25) 55%, transparent 82%),
+      linear-gradient(180deg, #091426 0%, #060d1a 80%);
   }
   .surface-solid {
     background: var(--card-solid);
     border: 1px solid var(--border);
+    box-shadow: 0 10px 34px -22px rgba(11, 23, 42, 0.14);
   }
   select.rr-select {
     -webkit-appearance: none;
     -moz-appearance: none;
     appearance: none;
   }
-  /* Fine illuminated border used on auth cards (gradient ring). */
   .glow-border {
     position: relative;
   }
@@ -196,10 +211,10 @@
     border-radius: inherit;
     background: linear-gradient(
       140deg,
-      color-mix(in oklab, var(--rr-aurora) 70%, transparent),
-      transparent 32%,
-      transparent 68%,
-      color-mix(in oklab, var(--rr-electric) 60%, transparent)
+      rgba(214, 231, 242, 0.8),
+      transparent 35%,
+      transparent 65%,
+      rgba(228, 0, 43, 0.45)
     );
     -webkit-mask:
       linear-gradient(#000 0 0) content-box,
@@ -209,17 +224,17 @@
     pointer-events: none;
   }
   .text-gradient {
-    background: linear-gradient(100deg, var(--foreground) 10%, var(--rr-aurora) 55%, var(--rr-electric) 95%);
+    background: linear-gradient(100deg, var(--foreground) 15%, var(--secondary) 60%, var(--primary) 98%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
   .grid-fade {
     background-image:
-      linear-gradient(to right, color-mix(in oklab, var(--rr-silver) 10%, transparent) 1px, transparent 1px),
-      linear-gradient(to bottom, color-mix(in oklab, var(--rr-silver) 10%, transparent) 1px, transparent 1px);
-    background-size: 48px 48px;
-    mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+      linear-gradient(to right, color-mix(in oklab, var(--rr-silver) 12%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, var(--rr-silver) 12%, transparent) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse at center, #000 30%, transparent 76%);
   }
   .eyebrow {
     font-family: var(--font-mono);
@@ -307,16 +322,6 @@
   }
   100% {
     transform: translateX(30%) rotate(-18deg);
-    opacity: 0;
-  }
-}
-@keyframes rr-pulse-ring {
-  0% {
-    transform: scale(0.9);
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(1.8);
     opacity: 0;
   }
 }

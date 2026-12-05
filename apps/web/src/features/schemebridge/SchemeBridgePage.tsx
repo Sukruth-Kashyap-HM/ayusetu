@@ -62,7 +62,7 @@ export function SchemeBridgePage() {
       <div role="note" className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/[0.07] px-4 py-3 text-xs text-warning">
         <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
         <p>
-          <strong>Information only — not an official eligibility determination.</strong> RAD-RELAY never promises coverage, cashless treatment, or reimbursement. Always verify criteria and apply through the linked official government portal or empanelled facility.
+          <strong>Information only — not an official eligibility determination.</strong> AYUSETHU never promises coverage, cashless treatment, or reimbursement. Always verify criteria and apply through the linked official government portal or empanelled facility.
         </p>
       </div>
 

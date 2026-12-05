@@ -17,6 +17,8 @@ import { useT } from '@/lib/i18n'
 import { cn, initials } from '@/lib/utils'
 import { springSnappy, springSmooth } from '@/animations/presets'
 import { signOutFirebase } from '@/services/auth/firebase'
+import { api } from '@/services/api/endpoints'
+import { isApiConfigured } from '@/lib/env'
 
 export function DesktopSidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -65,6 +67,9 @@ export function DesktopSidebar() {
   }, [allItems, query])
 
   const handleSignOut = async () => {
+    if (isApiConfigured) {
+      await api.auth.logout().catch(() => undefined)
+    }
     await signOutFirebase()
     signOut()
     navigate('/auth/login')
@@ -243,7 +248,7 @@ export function DesktopSidebar() {
 
       {/* Command quick-jump dialog */}
       <Dialog open={cmdOpen} onOpenChange={setCmdOpen}>
-        <DialogContent title="Quick Navigation" description="Jump to any RAD-RELAY module or capture workflow.">
+        <DialogContent title="Quick Navigation" description="Jump to any AYUSETHU module or capture workflow.">
           <Input
             autoFocus
             value={query}

@@ -150,7 +150,7 @@ export function CommunityCarePage() {
             <PanelHeader
               icon={<FileWarning />}
               title="Prepare Hospital / Hygiene Grievance Draft"
-              description="RAD-RELAY prepares your text and tracks your reference number. It never claims to submit directly to government portals."
+              description="AYUSETHU prepares your text and tracks your reference number. It never claims to submit directly to government portals."
             />
             <PanelBody>
               <form onSubmit={saveDraft} className="space-y-3.5 text-xs">

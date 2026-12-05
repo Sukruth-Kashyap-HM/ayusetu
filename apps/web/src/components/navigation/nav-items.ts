@@ -54,6 +54,7 @@ export const NAV_GROUPS: NavGroup[] = [
     groupKey: 'nav.connectedCare',
     items: [
       { to: '/app/carelink', key: 'nav.carelink', icon: Radio },
+      { to: '/app/specialists', key: 'nav.specialists', icon: Stethoscope },
       { to: '/app/healthbridge', key: 'nav.healthbridge', icon: FolderHeart },
       { to: '/app/schemebridge', key: 'nav.schemebridge', icon: Landmark },
       { to: '/app/communitycare', key: 'nav.communitycare', icon: HeartHandshake },

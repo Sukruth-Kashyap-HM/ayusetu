@@ -18,7 +18,7 @@ interface UiState {
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
-      theme: 'dark',
+      theme: 'light',
       sidebarCollapsed: false,
       locale: 'en',
       setTheme: (theme) => set({ theme }),

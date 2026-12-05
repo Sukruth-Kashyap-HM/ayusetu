@@ -6,7 +6,9 @@ import { AuthShell } from './AuthShell'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useCountdown } from '@/hooks/use-media'
-import { env, isFirebaseConfigured } from '@/lib/env'
+import { api } from '@/services/api/endpoints'
+import { describeError } from '@/services/api/client'
+import { env, isApiConfigured, isFirebaseConfigured } from '@/lib/env'
 import { springSnappy, springSmooth } from '@/animations/presets'
 import { cn } from '@/lib/utils'
 
@@ -104,15 +106,26 @@ export function VerifyOtpPage() {
     inputsRef.current[Math.min(cellCount - 1, pasted.length - 1)]?.focus()
   }
 
-  const submitGenuine = () => {
+  const submitGenuine = async () => {
     if (!complete) {
       setError(`Enter all ${cellCount} digits from your verification message.`)
       return
     }
-    // Never hardcode a working OTP or fake verification success.
+    if (isApiConfigured) {
+      try {
+        setPhase('verifying')
+        await api.auth.verifyOtp({ email: params.get('email') ?? '', purpose: mode === 'email' ? 'email_verification' : mode, code })
+        setPhase('check')
+        setTimeout(() => setPhase('verified'), 500)
+      } catch (err) {
+        setPhase('input')
+        setError(describeError(err))
+      }
+      return
+    }
     setError(
       isFirebaseConfigured
-        ? 'Server-side OTP verification endpoint (/api/v1/auth/verify-otp) is not connected yet.'
+        ? 'Server-side OTP verification endpoint (/api/v1/auth/otp/verify) is not connected yet.'
         : 'Authentication provider is not configured in this environment. No OTP can be verified.',
     )
   }

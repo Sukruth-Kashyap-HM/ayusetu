@@ -26,10 +26,10 @@ describe('RAD-RELAY core components', () => {
     expect(screen.getByText('Demo data')).toBeInTheDocument()
   })
 
-  it('shows honest auth unconfigured badge and validates empty login submit', async () => {
+  it('shows backend/auth status badge and validates empty login submit', async () => {
     const user = userEvent.setup()
     renderWithRouter(<AuthPage />, '/auth/login')
-    expect(screen.getByText(/Auth unconfigured/i)).toBeInTheDocument()
+    expect(screen.getByText(/Auth unconfigured|Backend session ready|Firebase Auth ready/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /sign in/i }))
     expect(await screen.findByText(/enter a valid email address/i)).toBeInTheDocument()
   })

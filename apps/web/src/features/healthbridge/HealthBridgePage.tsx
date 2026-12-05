@@ -23,6 +23,10 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { EmptyState, PageHeader, SourceBadge } from '@/components/feedback/states'
 import { useRecords, useShares } from '@/services/queries'
 import { useSessionStore } from '@/stores/session'
+import { api } from '@/services/api/endpoints'
+import { isApiConfigured } from '@/lib/env'
+import { useQueryClient } from '@tanstack/react-query'
+import { qk } from '@/services/queries'
 import { formatBytes, formatDate } from '@/lib/utils'
 import type { MedicalRecord, RecordCategory, Role, ShareGrant } from '@/types/domain'
 import { toast } from 'sonner'
@@ -31,6 +35,7 @@ const FOLDERS = ['All', 'Hospital visits', 'Prescriptions', 'Imaging', 'Lab repo
 
 export function HealthBridgePage() {
   const [params] = useSearchParams()
+  const qc = useQueryClient()
   const isDemo = useSessionStore((s) => s.isDemo)
   const recordsQuery = useRecords()
   const sharesQuery = useShares()
@@ -75,8 +80,22 @@ export function HealthBridgePage() {
   const selected = allRecords.find((r) => r.id === selectedId) ?? filtered[0] ?? null
   const activeFields = selected ? (correctedFields[selected.id] ?? selected.extractedFields ?? []) : []
 
-  const addLocalFiles = (files: FileList | null) => {
+  const addLocalFiles = async (files: FileList | null) => {
     if (!files?.length) return
+    if (isApiConfigured && !isDemo) {
+      for (const f of Array.from(files)) {
+        const form = new FormData()
+        form.append('file', f)
+        form.append('title', f.name)
+        form.append('category', f.type.includes('image') ? 'image' : 'report')
+        form.append('folder', f.type.includes('image') ? 'WoundLens' : 'Hospital visits')
+        await api.records.upload(form)
+      }
+      await qc.invalidateQueries({ queryKey: qk.records })
+      setUploadOpen(false)
+      toast.success('Document(s) encrypted with AES-256-GCM and stored in HealthBridge.')
+      return
+    }
     const next: MedicalRecord[] = Array.from(files).map((f, idx) => ({
       id: `rec-local-${Date.now()}-${idx}`,
       title: f.name,

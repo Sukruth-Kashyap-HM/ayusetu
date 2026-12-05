@@ -1,14 +1,9 @@
-/**
- * TanStack Query hooks. Each hook selects demo fixtures or the live API
- * explicitly via fromSource(). Endpoints marked PROPOSED are not in the
- * dossier's §13 catalogue yet and are listed in docs/API_INTEGRATION.md.
- */
 import { useQuery } from '@tanstack/react-query'
-import { api } from './api/endpoints'
+import { api, type HealthMeasurement, type PersistentHealthFact, type SpecialistItem } from './api/endpoints'
 import { apiRequest } from './api/client'
 import { fromSource } from './data-source'
 import * as fx from '@/mocks/fixtures'
-import type { AppNotification, AuditEvent, FollowUp, GrievanceDraft, HealthGoal, MedicationRecord, ShareGrant, Study, Transfer, WoundEntry } from '@/types/domain'
+import type { AppNotification, AuditEvent, GrievanceDraft, HealthGoal, MedicationRecord, WoundEntry } from '@/types/domain'
 
 export const qk = {
   studies: ['studies'] as const,
@@ -24,18 +19,42 @@ export const qk = {
   medications: ['medications'] as const,
   wounds: ['wounds'] as const,
   grievances: ['grievances'] as const,
+  measurements: ['measurements'] as const,
+  healthFacts: ['health-facts'] as const,
+  specialists: ['specialists'] as const,
+  appointments: ['appointments'] as const,
 }
 
+export const useMeasurements = () =>
+  useQuery({ queryKey: qk.measurements, queryFn: ({ signal }) => fromSource((s) => api.health.listMeasurements({ signal: s }), () => [] as HealthMeasurement[], signal) })
+
+export const useHealthFacts = () =>
+  useQuery({ queryKey: qk.healthFacts, queryFn: ({ signal }) => fromSource((s) => api.health.listFacts({ signal: s }), () => [] as PersistentHealthFact[], signal) })
+
+export const useSpecialists = () =>
+  useQuery({ queryKey: qk.specialists, queryFn: ({ signal }) => fromSource((s) => api.specialists.list({ signal: s }), () => [] as SpecialistItem[], signal) })
+
+export const useAppointments = () =>
+  useQuery({
+    queryKey: qk.appointments,
+    queryFn: ({ signal }) =>
+      fromSource(
+        (s) => apiRequest<{ id: string; title: string; scheduledFor: string; status: string; notes: string }[]>('/api/v1/appointments', { signal: s }),
+        () => [],
+        signal,
+      ),
+  })
+
 export const useStudies = () =>
-  useQuery({ queryKey: qk.studies, queryFn: ({ signal }) => fromSource((s) => apiRequest<Study[]>('/api/v1/studies', { signal: s }) /* PROPOSED list */, () => fx.demoStudies, signal) })
+  useQuery({ queryKey: qk.studies, queryFn: ({ signal }) => fromSource((s) => api.studies.list({ signal: s }), () => fx.demoStudies, signal) })
 
 export const useTransfers = () =>
-  useQuery({ queryKey: qk.transfers, queryFn: ({ signal }) => fromSource((s) => apiRequest<Transfer[]>('/api/v1/transfers', { signal: s }) /* PROPOSED list */, () => fx.demoTransfers, signal) })
+  useQuery({ queryKey: qk.transfers, queryFn: ({ signal }) => fromSource((s) => api.transfers.list({ signal: s }), () => fx.demoTransfers, signal) })
 
 export const useRecords = () => useQuery({ queryKey: qk.records, queryFn: ({ signal }) => fromSource((s) => api.records.list({ signal: s }), () => fx.demoRecords, signal) })
 
 export const useShares = () =>
-  useQuery({ queryKey: qk.shares, queryFn: ({ signal }) => fromSource((s) => apiRequest<ShareGrant[]>('/api/v1/shares', { signal: s }) /* PROPOSED list */, () => fx.demoShares, signal) })
+  useQuery({ queryKey: qk.shares, queryFn: ({ signal }) => fromSource((s) => api.shares.list({ signal: s }), () => fx.demoShares, signal) })
 
 export const useSchemes = (state?: string) =>
   useQuery({
@@ -49,10 +68,10 @@ export const useSchemes = (state?: string) =>
   })
 
 export const useFollowUps = () =>
-  useQuery({ queryKey: qk.followups, queryFn: ({ signal }) => fromSource((s) => apiRequest<FollowUp[]>('/api/v1/followups', { signal: s }) /* PROPOSED list */, () => fx.demoFollowUps, signal) })
+  useQuery({ queryKey: qk.followups, queryFn: ({ signal }) => fromSource((s) => api.followups.list({ signal: s }), () => fx.demoFollowUps, signal) })
 
 export const useNotifications = () =>
-  useQuery({ queryKey: qk.notifications, queryFn: ({ signal }) => fromSource((s) => apiRequest<AppNotification[]>('/api/v1/notifications', { signal: s }) /* PROPOSED */, () => fx.demoNotifications, signal) })
+  useQuery({ queryKey: qk.notifications, queryFn: ({ signal }) => fromSource((s) => apiRequest<AppNotification[]>('/api/v1/notifications', { signal: s }), () => fx.demoNotifications, signal) })
 
 export const useAudit = () =>
   useQuery({
@@ -61,13 +80,13 @@ export const useAudit = () =>
   })
 
 export const useGoals = () =>
-  useQuery({ queryKey: qk.goals, queryFn: ({ signal }) => fromSource((s) => apiRequest<HealthGoal[]>('/api/v1/goals', { signal: s }) /* PROPOSED */, () => fx.demoGoals, signal) })
+  useQuery({ queryKey: qk.goals, queryFn: ({ signal }) => fromSource(async () => [] as HealthGoal[], () => fx.demoGoals, signal) })
 
 export const useMedications = () =>
-  useQuery({ queryKey: qk.medications, queryFn: ({ signal }) => fromSource((s) => apiRequest<MedicationRecord[]>('/api/v1/medications', { signal: s }) /* PROPOSED */, () => fx.demoMedications, signal) })
+  useQuery({ queryKey: qk.medications, queryFn: ({ signal }) => fromSource(async () => [] as MedicationRecord[], () => fx.demoMedications, signal) })
 
 export const useWounds = () =>
-  useQuery({ queryKey: qk.wounds, queryFn: ({ signal }) => fromSource((s) => apiRequest<WoundEntry[]>('/api/v1/wound/entries', { signal: s }) /* PROPOSED */, () => fx.demoWounds, signal) })
+  useQuery({ queryKey: qk.wounds, queryFn: ({ signal }) => fromSource(async () => [] as WoundEntry[], () => fx.demoWounds, signal) })
 
 export const useGrievances = () =>
-  useQuery({ queryKey: qk.grievances, queryFn: ({ signal }) => fromSource((s) => apiRequest<GrievanceDraft[]>('/api/v1/grievances', { signal: s }) /* PROPOSED */, () => fx.demoGrievances, signal) })
+  useQuery({ queryKey: qk.grievances, queryFn: ({ signal }) => fromSource((s) => apiRequest<GrievanceDraft[]>('/api/v1/grievances', { signal: s }), () => fx.demoGrievances, signal) })

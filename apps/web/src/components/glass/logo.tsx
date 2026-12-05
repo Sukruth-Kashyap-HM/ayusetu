@@ -1,31 +1,36 @@
 import { cn } from '@/lib/utils'
 
-/** Original RAD-RELAY mark: orbit + relay pulse inside a core. */
+/**
+ * Original AYUSETHU geometric mark:
+ * Architectural bridge arch + subtle heartbeat pulse + Polar/Glacier/Racing Red.
+ */
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 40 40" fill="none" className={cn('size-8', className)} aria-hidden>
-      <defs>
-        <radialGradient id="rr-core" cx="50%" cy="45%" r="55%">
-          <stop offset="0%" stopColor="#37D8C5" stopOpacity=".55" />
-          <stop offset="100%" stopColor="#37D8C5" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <circle cx="20" cy="20" r="13" fill="url(#rr-core)" />
-      <circle cx="20" cy="20" r="11" stroke="#37D8C5" strokeOpacity=".55" strokeWidth="1.6" />
-      <ellipse cx="20" cy="20" rx="17" ry="6.5" stroke="#398CFF" strokeWidth="1.4" transform="rotate(-28 20 20)" strokeOpacity=".85" />
-      <path d="M9.5 20.5h5l2.6-5.6 3.9 11 2.7-5.4h6.8" stroke="#37D8C5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="33.4" cy="13.2" r="1.6" fill="#398CFF" />
+    <svg viewBox="0 0 44 44" fill="none" className={cn('size-9', className)} aria-hidden>
+      <rect width="44" height="44" rx="13" className="fill-[#0B172A] dark:fill-[#0F1F38]" />
+      <path d="M8 29c4.8-7.6 9.4-11 14-11s9.2 3.4 14 11" stroke="#D6E7F2" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M10.5 31.5h23" stroke="#D6E7F2" strokeOpacity="0.4" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M9 22.5h7.2l2.4-6 3.5 11 2.7-7.2 2.1 2.2H35"
+        stroke="#E4002B"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
 
-export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
+export function Logo({ className, compact, tagline }: { className?: string; compact?: boolean; tagline?: boolean }) {
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark />
       {!compact && (
-        <span className="font-display text-[15px] font-semibold tracking-[0.08em]">
-          RAD<span className="text-primary">·</span>RELAY
+        <span className="flex flex-col leading-none">
+          <span className="font-display text-[15px] font-semibold tracking-[0.12em]">
+            AYU<span className="text-primary">SETHU</span>
+          </span>
+          {tagline && <span className="mt-0.5 hidden text-[10px] tracking-wide text-muted-foreground sm:block">Bridging Lives. Connecting Care.</span>}
         </span>
       )}
     </span>

@@ -152,7 +152,7 @@ export function ImagingViewerPage() {
                       Set <Mono>VITE_OHIF_VIEWER_URL</Mono> and connect Orthanc DICOMweb (<Mono>QIDO-RS</Mono> / <Mono>WADO-RS</Mono>) to render pixels, MPR, and 3D volume views.
                     </p>
                     <p className="text-muted-foreground">
-                      Per architecture rules, RAD-RELAY does not build a fake clinical canvas renderer.
+                      Per architecture rules, AYUSETHU does not build a fake clinical canvas renderer.
                     </p>
                   </div>
                 }

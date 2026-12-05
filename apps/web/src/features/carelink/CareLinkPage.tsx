@@ -62,8 +62,8 @@ export function CareLinkPage() {
   const [selectedId, setSelectedId] = React.useState<string>('')
 
   // Sender form state
-  const [studyId, setStudyId] = React.useState('study-demo-001')
-  const [recipient, setRecipient] = React.useState('Dr. Demo Specialist — Tertiary Radiology Centre')
+  const [studyId, setStudyId] = React.useState('')
+  const [recipient, setRecipient] = React.useState(isDemo ? 'Dr. Demo Specialist — Tertiary Radiology Centre' : '')
   const [localFile, setLocalFile] = React.useState<File | null>(null)
   const [localSha, setLocalSha] = React.useState<string | null>(null)
   const [consentChecked, setConsentChecked] = React.useState(false)
@@ -95,6 +95,7 @@ export function CareLinkPage() {
       map.set(tx.id, { ...tx, acceptedChunkIndices: [] })
     }
     for (const q of queueItems) {
+      if (!isDemo && q.isDemoSimulation) continue
       map.set(q.id, q)
     }
     return Array.from(map.values())
@@ -523,7 +524,7 @@ export function CareLinkPage() {
                 <strong className="text-foreground">2. Optional WebRTC DataChannel:</strong> Used when both endpoints are online and paired via QR signalling for lower-latency direct transfer.
               </p>
               <p>
-                <strong className="text-foreground">3. TURN Fallback:</strong> If peers cannot establish a direct route, traffic traverses TURN relay — RAD-RELAY never falsely claims all traffic bypasses servers.
+                <strong className="text-foreground">3. TURN Fallback:</strong> If peers cannot establish a direct route, traffic traverses TURN relay — AYUSETHU never falsely claims all traffic bypasses servers.
               </p>
             </PanelBody>
           </Panel>

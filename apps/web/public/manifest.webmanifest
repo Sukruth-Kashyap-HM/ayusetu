@@ -1,11 +1,13 @@
 {
-  "name": "RAD-RELAY — Care Without Boundaries",
-  "short_name": "RAD-RELAY",
-  "description": "Reliable, auditable medical-imaging handoff and connected-care platform (research prototype).",
+  "name": "AYUSETHU — Bridging Lives. Connecting Care.",
+  "short_name": "AYUSETHU",
+  "description": "Reliable, auditable medical-imaging handoff, encrypted records, and assistive healthcare support (research prototype).",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#07161C",
-  "theme_color": "#07161C",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "background_color": "#FFFFFF",
+  "theme_color": "#D6E7F2",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
 }
