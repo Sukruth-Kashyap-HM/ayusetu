@@ -14,7 +14,7 @@ from app.core.mailer import send_transactional_email
 from app.core.turnstile import verify_turnstile_token
 from app.core.security import (
     compute_otp_verifier,
-    create_access_token,
+    create_session_token,
     decrypt_bytes,
     encrypt_bytes,
     generate_otp_code,
@@ -118,7 +118,7 @@ def _issue_session(db: Session, user: User, request: Request) -> tuple[str, str]
     )
     db.add(sess)
     db.commit()
-    token = create_access_token({"sub": user.id, "sid": sess.id, "role": user.role}, ttl_seconds=12 * 3600)
+    token = create_session_token(sess.id)
     return token, expires.isoformat()
 
 

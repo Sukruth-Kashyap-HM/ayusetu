@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.core.security import decode_access_token
+from app.core.security import verify_session_token
 from app.db.models import User, UserSession
 from app.db.session import get_db
 
@@ -27,13 +27,11 @@ def get_current_auth(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
 
     token = authorization.split(" ", 1)[1].strip()
-    claims = decode_access_token(token)
-    if not claims:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token.")
+    session_id = verify_session_token(token)
+    if not session_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session token.")
 
-    user_id = str(claims.get("sub", ""))
-    session_id = str(claims.get("sid", ""))
-    sess = db.query(UserSession).filter(UserSession.id == session_id, UserSession.user_id == user_id).first()
+    sess = db.query(UserSession).filter(UserSession.id == session_id).first()
     now = datetime.now(timezone.utc)
     exp = sess.expires_at if sess else None
     if exp is not None and exp.tzinfo is None:
@@ -41,7 +39,7 @@ def get_current_auth(
     if not sess or sess.revoked_at is not None or (exp and exp < now):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked or expired.")
 
-    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
+    user = db.query(User).filter(User.id == sess.user_id, User.deleted_at.is_(None)).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account unavailable.")
 

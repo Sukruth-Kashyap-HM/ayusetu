@@ -759,24 +759,11 @@ def test_cache_schemes_hospitals_vault_assistant_email_and_cross_notifications(c
     assert tr2.status_code == 200 and tr2.json()["translations"]["Save Goal"] == "ಲಕ್ಷ್ಯ ಉಳಿಸಿ"
 
 
-def test_jwt_rfc7519_security_headers_and_logout_login_persistence(client: TestClient):
-    import base64
-    import json as _json
+def test_opaque_db_session_security_headers_and_logout_login_persistence(client: TestClient):
+    tok1, _ = _signup_and_login(client, "persist-sess@example.org")
 
-    tok1, _ = _signup_and_login(client, "persist-jwt@example.org")
-
-    # 1. Verify standard 3-segment RFC 7519 HS256 JWT format & claims
-    parts = tok1.split(".")
-    assert len(parts) == 3
-
-    def _b64j(seg: str) -> dict:
-        pad = "=" * (-len(seg) % 4)
-        return _json.loads(base64.urlsafe_b64decode((seg + pad).encode("ascii")).decode("utf-8"))
-
-    hdr = _b64j(parts[0])
-    pay = _b64j(parts[1])
-    assert hdr["alg"] == "HS256" and hdr["typ"] == "JWT"
-    assert pay["iss"] == "ayusethu-api" and pay["aud"] == "ayusethu-web" and "jti" in pay and "sub" in pay and "sid" in pay
+    # 1. Verify opaque server-side PostgreSQL session token (NO JWT segments or base64 claims)
+    assert tok1.startswith("ayu_sess_") and "." not in tok1
 
     # 2. Verify security headers & Cache-Control policies
     sch = client.get("/api/v1/schemes")
@@ -796,15 +783,15 @@ def test_jwt_rfc7519_security_headers_and_logout_login_persistence(client: TestC
     assert up.status_code == 201
     rec_id = up.json()["id"]
 
-    # 4. Log out -> old JWT is strictly revoked (401)
+    # 4. Log out -> old opaque DB session is strictly revoked (401)
     assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {tok1}"}).status_code == 200
     assert client.get("/api/v1/goals", headers={"Authorization": f"Bearer {tok1}"}).status_code == 401
 
-    # 5. Re-login -> fresh JWT returned and ALL DB-persisted data reloads intact
-    li = client.post("/api/v1/auth/login", json={"email": "persist-jwt@example.org", "password": "StrongPassword123!"})
+    # 5. Re-login -> fresh opaque DB session returned and ALL DB-persisted data reloads intact
+    li = client.post("/api/v1/auth/login", json={"email": "persist-sess@example.org", "password": "StrongPassword123!"})
     assert li.status_code == 200
     tok2 = li.json()["accessToken"]
-    assert tok2 != tok1 and len(tok2.split(".")) == 3
+    assert tok2 != tok1 and tok2.startswith("ayu_sess_") and "." not in tok2
 
     goals_after = client.get("/api/v1/goals", headers={"Authorization": f"Bearer {tok2}"}).json()
     facts_after = client.get("/api/v1/health-facts", headers={"Authorization": f"Bearer {tok2}"}).json()
@@ -901,7 +888,7 @@ def test_cloudflare_turnstile_siteverify_and_auth_protection(client: TestClient,
         "/api/v1/auth/login",
         json={"email": "verified-human@example.org", "password": "StrongPassword123!", "turnstile_token": "valid-login-token"},
     )
-    assert ok_login.status_code == 200 and len(ok_login.json()["accessToken"].split(".")) == 3
+    assert ok_login.status_code == 200 and ok_login.json()["accessToken"].startswith("ayu_sess_")
 
 
 def test_clerk_jwks_session_jwt_exchange(client: TestClient, monkeypatch):
@@ -956,7 +943,7 @@ def test_clerk_jwks_session_jwt_exchange(client: TestClient, monkeypatch):
     )
     assert ex.status_code == 200, ex.text
     assert ex.json()["user"]["email"] == "clerk-jwks@example.org"
-    assert len(ex.json()["accessToken"].split(".")) == 3
+    assert ex.json()["accessToken"].startswith("ayu_sess_") and "." not in ex.json()["accessToken"]
 
     # Tampered signature rejects with 401
     bad = client.post(

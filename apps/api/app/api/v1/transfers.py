@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, get_current_auth
 from app.core.audit import record_audit_event
 from app.core.config import get_settings
-from app.core.security import decode_access_token
-from app.db.models import Transfer, TransferChunk, TransferPairSession
-from app.db.session import get_db
+from app.core.security import verify_session_token
+from app.db.models import Transfer, TransferChunk, TransferPairSession, UserSession
+from app.db.session import SessionLocal, get_db
 
 router = APIRouter(tags=["carelink"])
 
@@ -373,11 +373,20 @@ _ws_rooms: dict[str, list[tuple[WebSocket, str]]] = {}
 
 @router.websocket("/ws/carelink/{session_id}")
 async def carelink_signalling(ws: WebSocket, session_id: str, token: str = ""):
-    claims = decode_access_token(token) if token else None
-    if not claims:
+    db_sid = verify_session_token(token) if token else None
+    if not db_sid:
         await ws.close(code=4401)
         return
-    peer_id = str(claims.get("sub", "peer"))
+    peer_id = "peer"
+    with SessionLocal() as db:
+        sess = db.query(UserSession).filter(UserSession.id == db_sid, UserSession.revoked_at.is_(None)).first()
+        exp = sess.expires_at if sess else None
+        if exp is not None and exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if not sess or (exp and exp < datetime.now(timezone.utc)):
+            await ws.close(code=4401)
+            return
+        peer_id = sess.user_id
     await ws.accept()
     room = _ws_rooms.setdefault(session_id, [])
     entry = (ws, peer_id)

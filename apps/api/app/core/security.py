@@ -46,47 +46,27 @@ def _b64u_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode((s + pad).encode("ascii"))
 
 
-def create_access_token(payload: dict[str, Any], ttl_seconds: int = 3600) -> str:
-    """Issue a standard 3-segment RFC 7519 HS256 JWT (`header.payload.signature`)."""
+def create_session_token(session_id: str) -> str:
+    """Issue an opaque server-side database session token (non-JWT) bound via HMAC."""
     settings = get_settings()
-    now = int(time.time())
-    header = {"alg": "HS256", "typ": "JWT"}
-    body = {
-        "iss": "ayusethu-api",
-        "aud": "ayusethu-web",
-        "jti": secrets.token_hex(12),
-        **payload,
-        "iat": now,
-        "exp": now + ttl_seconds,
-    }
-    hdr_b64 = _b64u_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
-    pay_b64 = _b64u_encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
-    signing_input = f"{hdr_b64}.{pay_b64}"
-    sig = hmac.new(settings.signing_key_bytes, signing_input.encode("ascii"), hashlib.sha256).digest()
-    return f"{signing_input}.{_b64u_encode(sig)}"
+    sig = hmac.new(settings.signing_key_bytes, session_id.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"ayu_sess_{session_id}_{sig}"
 
 
-def decode_access_token(token: str) -> dict[str, Any] | None:
-    """Verify 3-segment HS256 JWT signature, header, issuer, audience, and expiry."""
+def verify_session_token(token: str) -> str | None:
+    """Verify opaque session token HMAC and return the database session_id."""
     settings = get_settings()
     try:
-        parts = token.split(".")
-        if len(parts) != 3:
+        if not token.startswith("ayu_sess_"):
             return None
-        hdr_b64, pay_b64, sig_b64 = parts
-        signing_input = f"{hdr_b64}.{pay_b64}"
-        expected_sig = hmac.new(settings.signing_key_bytes, signing_input.encode("ascii"), hashlib.sha256).digest()
-        if not hmac.compare_digest(_b64u_decode(sig_b64), expected_sig):
+        rest = token[len("ayu_sess_") :]
+        session_id, sig = rest.rsplit("_", 1)
+        if not session_id or len(sig) != 32:
             return None
-        header = json.loads(_b64u_decode(hdr_b64).decode("utf-8"))
-        if header.get("alg") != "HS256" or header.get("typ") != "JWT":
+        expected = hmac.new(settings.signing_key_bytes, session_id.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, expected):
             return None
-        body = json.loads(_b64u_decode(pay_b64).decode("utf-8"))
-        if body.get("iss") != "ayusethu-api" or body.get("aud") != "ayusethu-web":
-            return None
-        if int(body.get("exp", 0)) < int(time.time()):
-            return None
-        return body
+        return session_id
     except Exception:
         return None
 
