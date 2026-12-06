@@ -12,7 +12,8 @@ import { Input, Label, FieldError, NativeSelect } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/primitives'
 import { Badge } from '@/components/ui/badge'
 import { LogoMark } from '@/components/glass/logo'
-import { isApiConfigured, isClerkConfigured, isFirebaseConfigured } from '@/lib/env'
+import { isApiConfigured, isClerkConfigured, isFirebaseConfigured, isTurnstileConfigured } from '@/lib/env'
+import { TurnstileWidget } from '@/components/security/TurnstileWidget'
 import { signInWithEmail, signInWithGoogle, signUpWithEmail } from '@/services/auth/firebase'
 import { api } from '@/services/api/endpoints'
 import { describeError } from '@/services/api/client'
@@ -163,6 +164,8 @@ export function AuthPage() {
   const [otpInput, setOtpInput] = React.useState('')
   const [otpStatusMsg, setOtpStatusMsg] = React.useState<string | null>(null)
   const [otpBusy, setOtpBusy] = React.useState(false)
+  const [turnstileToken, setTurnstileToken] = React.useState<string | null>(null)
+  const [turnstileResetKey, setTurnstileResetKey] = React.useState(0)
 
   const loginForm = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -232,9 +235,17 @@ export function AuthPage() {
 
   const onLogin = async (values: LoginValues) => {
     setAuthError(null)
+    if (isTurnstileConfigured && isApiConfigured && !turnstileToken) {
+      setAuthError("Please complete the Cloudflare 'I am not a robot' check first.")
+      return
+    }
     try {
       if (isApiConfigured) {
-        const res = await api.auth.login({ email: values.email, password: values.password })
+        const res = await api.auth.login({
+          email: values.email,
+          password: values.password,
+          turnstile_token: turnstileToken ?? undefined,
+        })
         setUser(res.user, { accessToken: res.accessToken, isDemo: false })
         if (!res.user.emailVerified) {
           setOtpPendingEmail(res.user.email)
@@ -267,6 +278,7 @@ export function AuthPage() {
       setAuthError('Neither AYUSETHU backend API nor Firebase Authentication is configured.')
     } catch (err) {
       setAuthError(describeError(err))
+      setTurnstileResetKey((k) => k + 1)
     }
   }
 
@@ -290,11 +302,16 @@ export function AuthPage() {
       navigate('/app')
     } catch (err) {
       setAuthError(describeError(err))
+      setTurnstileResetKey((k) => k + 1)
     }
   }
 
   const onSignup = async (values: SignupValues) => {
     setAuthError(null)
+    if (isTurnstileConfigured && isApiConfigured && !turnstileToken) {
+      setAuthError("Please complete the Cloudflare 'I am not a robot' check first.")
+      return
+    }
     try {
       if (isApiConfigured) {
         const res = await api.auth.signup({
@@ -305,6 +322,7 @@ export function AuthPage() {
           accept_terms: true,
           accept_privacy: true,
           ai_consent: Boolean(values.aiConsent),
+          turnstile_token: turnstileToken ?? undefined,
         })
         setUser(res.user, { accessToken: res.accessToken, isDemo: false })
         setOtpPendingEmail(res.user.email)
@@ -335,6 +353,7 @@ export function AuthPage() {
       setAuthError('Neither AYUSETHU backend API nor Firebase Authentication is configured.')
     } catch (err) {
       setAuthError(describeError(err))
+      setTurnstileResetKey((k) => k + 1)
     }
   }
 
@@ -548,6 +567,8 @@ export function AuthPage() {
                     </Link>
                   </div>
 
+                  <TurnstileWidget action="login" onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+
                   <Button type="submit" className="w-full" size="lg" loading={loginForm.formState.isSubmitting}>
                     Sign In <ArrowRight />
                   </Button>
@@ -667,6 +688,8 @@ export function AuthPage() {
                       )}
                     />
                   </div>
+
+                  <TurnstileWidget action="signup" onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
                   <Button type="submit" className="w-full" size="lg" loading={signupForm.formState.isSubmitting}>
                     Create Account <ArrowRight />

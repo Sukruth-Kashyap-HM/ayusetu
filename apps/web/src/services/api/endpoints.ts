@@ -123,8 +123,9 @@ export const api = {
       accept_terms: boolean
       accept_privacy: boolean
       ai_consent: boolean
+      turnstile_token?: string
     }) => apiRequest<{ accessToken: string; expiresAt: string; user: SessionUser }>('/api/v1/auth/signup', { method: 'POST', body }),
-    login: (body: { email: string; password: string; totp_code?: string }) =>
+    login: (body: { email: string; password: string; totp_code?: string; turnstile_token?: string }) =>
       apiRequest<{ accessToken: string; expiresAt: string; user: SessionUser }>('/api/v1/auth/login', { method: 'POST', body }),
     logout: () => apiRequest<{ revoked: boolean }>('/api/v1/auth/logout', { method: 'POST' }),
     session: (o?: Sig) => apiRequest<AuthSessionResponse>('/api/v1/auth/session', { method: 'POST', ...o }),

@@ -11,6 +11,7 @@ from app.core.audit import record_audit_event
 from app.core.config import get_settings
 from app.core.ephemeral_chat import ephemeral_chat_store
 from app.core.mailer import send_transactional_email
+from app.core.turnstile import verify_turnstile_token
 from app.core.security import (
     compute_otp_verifier,
     create_access_token,
@@ -53,12 +54,14 @@ class SignupBody(BaseModel):
     accept_terms: bool
     accept_privacy: bool
     ai_consent: bool = False
+    turnstile_token: str | None = None
 
 
 class LoginBody(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
     totp_code: str | None = None
+    turnstile_token: str | None = None
 
 
 class OtpRequestBody(BaseModel):
@@ -120,7 +123,12 @@ def _issue_session(db: Session, user: User, request: Request) -> tuple[str, str]
 
 
 @router.post("/signup", status_code=201)
-def signup(body: SignupBody, request: Request, db: Session = Depends(get_db)):
+async def signup(body: SignupBody, request: Request, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if not rate_limiter.allow(f"signup:{ip}", limit=25, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Too many registration attempts. Try again shortly.")
+    await verify_turnstile_token(body.turnstile_token, expected_action="signup", remote_ip=ip)
+
     if not body.accept_terms or not body.accept_privacy:
         raise HTTPException(status_code=400, detail="Terms and Privacy Policy acknowledgement are required.")
     email = body.email.lower().strip()
@@ -151,10 +159,11 @@ def signup(body: SignupBody, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/login")
-def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
+async def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
     ip = request.client.host if request.client else "unknown"
     if not rate_limiter.allow(f"login:{ip}", limit=20, window_seconds=60):
         raise HTTPException(status_code=429, detail="Too many login attempts. Try again shortly.")
+    await verify_turnstile_token(body.turnstile_token, expected_action="login", remote_ip=ip)
 
     email = body.email.lower().strip()
     user = db.query(User).filter(User.email == email, User.deleted_at.is_(None)).first()

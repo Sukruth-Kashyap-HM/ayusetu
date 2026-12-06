@@ -24,6 +24,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{(API_ROOT / 'data' / 'test_ayusethu.db
 os.environ["SMTP_HOST"] = ""
 os.environ["GROQ_API_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""
+os.environ["TURNSTILE_SECRET"] = ""
 
 from app.core.ephemeral_chat import ephemeral_chat_store
 from app.db.session import Base, engine
@@ -816,6 +817,91 @@ def test_jwt_rfc7519_security_headers_and_logout_login_persistence(client: TestC
     assert any(f["title"] == "Cycle 20m (Every 2 days)" for f in followups_after)
     assert any(r["id"] == rec_id and r["title"] == "ECG Note" for r in records_after)
     assert dl_after.status_code == 200 and dl_after.content == b"Sinus rhythm normal"
+
+
+def test_cloudflare_turnstile_siteverify_and_auth_protection(client: TestClient, monkeypatch):
+    import httpx
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "TURNSTILE_SECRET", "mock_turnstile_secret")
+    monkeypatch.setattr(settings, "TURNSTILE_HOSTNAMES", "localhost,127.0.0.1")
+
+    ready = client.get("/ready")
+    assert ready.status_code == 200 and ready.json()["turnstile_configured"] is True
+
+    # 1. Missing Turnstile token fails closed (403)
+    no_tok = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "full_name": "Bot Guard Test",
+            "email": "bot-guard@example.org",
+            "password": "StrongPassword123!",
+            "requested_role": "patient",
+            "accept_terms": True,
+            "accept_privacy": True,
+        },
+    )
+    assert no_tok.status_code == 403
+
+    # 2. Failed Cloudflare siteverify or wrong hostname/action fails closed (403)
+    async def fake_verify(self, url, **kwargs):
+        form = kwargs.get("data") or {}
+        tok = form.get("response")
+        class Resp:
+            status_code = 200
+            def json(self):
+                if tok == "valid-cf-token":
+                    return {"success": True, "action": "signup", "hostname": "localhost"}
+                if tok == "valid-login-token":
+                    return {"success": True, "action": "login", "hostname": "localhost"}
+                if tok == "bad-host-token":
+                    return {"success": True, "action": "login", "hostname": "evil.example.net"}
+                return {"success": False, "error-codes": ["invalid-input-response"]}
+        return Resp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_verify)
+
+    bad_tok = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "full_name": "Bot Guard Test",
+            "email": "bot-guard@example.org",
+            "password": "StrongPassword123!",
+            "requested_role": "patient",
+            "accept_terms": True,
+            "accept_privacy": True,
+            "turnstile_token": "tampered",
+        },
+    )
+    assert bad_tok.status_code == 403
+
+    # 3. Valid Turnstile token succeeds (201 signup, then 200 login, and bad-host login rejected 403)
+    ok_signup = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "full_name": "Verified Human",
+            "email": "verified-human@example.org",
+            "password": "StrongPassword123!",
+            "requested_role": "patient",
+            "accept_terms": True,
+            "accept_privacy": True,
+            "turnstile_token": "valid-cf-token",
+        },
+    )
+    assert ok_signup.status_code == 201
+
+    bad_host_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "verified-human@example.org", "password": "StrongPassword123!", "turnstile_token": "bad-host-token"},
+    )
+    assert bad_host_login.status_code == 403
+
+    ok_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "verified-human@example.org", "password": "StrongPassword123!", "turnstile_token": "valid-login-token"},
+    )
+    assert ok_login.status_code == 200 and len(ok_login.json()["accessToken"].split(".")) == 3
 
 
 

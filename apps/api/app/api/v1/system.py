@@ -70,6 +70,7 @@ def ready(db: Session = Depends(get_db)):
         "groq_configured": settings.groq_configured,
         "gemini_configured": settings.gemini_configured,
         "clerk_configured": bool(settings.CLERK_SECRET_KEY),
+        "turnstile_configured": settings.turnstile_configured,
         "turn_configured": bool(settings.effective_turn_urls),
         "cache": app_cache.stats(),
     }

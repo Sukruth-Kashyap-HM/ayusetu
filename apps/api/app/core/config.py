@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"
 
+    TURNSTILE_SECRET: str = ""
+    TURNSTILE_HOSTNAMES: str = "localhost,127.0.0.1"
+
     HF_TOKEN: str = ""
     MEDGEMMA_MODEL_ID: str = "google/medgemma-2-e4b-it"
     MEDGEMMA_ENDPOINT: str = ""
@@ -185,6 +188,14 @@ class Settings(BaseSettings):
     @property
     def gemini_configured(self) -> bool:
         return bool(self.effective_gemini_api_key)
+
+    @property
+    def turnstile_configured(self) -> bool:
+        return bool(self.TURNSTILE_SECRET.strip())
+
+    @property
+    def turnstile_hostnames_set(self) -> set[str]:
+        return {h.strip().lower() for h in self.TURNSTILE_HOSTNAMES.split(",") if h.strip()}
 
     @property
     def orthanc_url(self) -> str:
