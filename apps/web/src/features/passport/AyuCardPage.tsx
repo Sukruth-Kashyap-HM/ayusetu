@@ -1,12 +1,13 @@
 import * as React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import { Bot, CheckCircle2, Copy, HeartPulse, Printer, QrCode, ShieldCheck, Stethoscope } from 'lucide-react'
+import { Bot, CheckCircle2, Copy, HeartPulse, Printer, QrCode, Save, ShieldCheck, Stethoscope } from 'lucide-react'
 import { Panel, PanelBody, PanelHeader, Mono } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { PageHeader, AIDisclaimer } from '@/components/feedback/states'
-import { useGoals, useHealthFacts, useMedications, useRecords } from '@/services/queries'
+import { qk, useGoals, useHealthFacts, useMedications, useRecords } from '@/services/queries'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import { api } from '@/services/api/endpoints'
@@ -14,7 +15,9 @@ import { describeError } from '@/services/api/client'
 import { toast } from 'sonner'
 
 export function AyuCardPage() {
+  const qc = useQueryClient()
   const user = useSessionStore((s) => s.user)
+  const accessToken = useSessionStore((s) => s.accessToken)
   const locale = useUiStore((s) => s.locale)
   const facts = useHealthFacts()
   const meds = useMedications()
@@ -27,6 +30,48 @@ export function AyuCardPage() {
   const [primaryComplaint, setPrimaryComplaint] = React.useState('')
   const [brief, setBrief] = React.useState('')
   const [generatingBrief, setGeneratingBrief] = React.useState(false)
+  const [savingCard, setSavingCard] = React.useState(false)
+  const hydratedRef = React.useRef(false)
+
+  React.useEffect(() => {
+    const list = facts.data?.data ?? []
+    if (!list.length || hydratedRef.current) return
+    const bg = list.find((f) => f.label === 'AyuCard Blood Group')
+    const al = list.find((f) => f.label === 'AyuCard Known Allergies')
+    const em = list.find((f) => f.label === 'AyuCard Emergency Contact')
+    if (bg) setBloodGroup(bg.value)
+    if (al) setAllergies(al.value)
+    if (em) setEmergencyContact(em.value)
+    if (bg || al || em) hydratedRef.current = true
+  }, [facts.data?.data])
+
+  const saveCardToDatabase = async () => {
+    if (!accessToken) {
+      toast.info('Sign in with your account to save AyuCard details permanently in the database.')
+      return
+    }
+    setSavingCard(true)
+    try {
+      const existing = facts.data?.data ?? []
+      const entries = [
+        { label: 'AyuCard Blood Group', value: bloodGroup.trim() || 'O+', fact_type: 'history' },
+        { label: 'AyuCard Known Allergies', value: allergies.trim() || 'None known', fact_type: 'allergy' },
+        { label: 'AyuCard Emergency Contact', value: emergencyContact.trim() || '108', fact_type: 'history' },
+      ]
+      for (const e of entries) {
+        for (const old of existing.filter((f) => f.label === e.label)) {
+          await api.health.deleteFact(old.id).catch(() => undefined)
+        }
+        await api.health.createFact({ fact_type: e.fact_type, label: e.label, value: e.value, user_consented: true })
+      }
+      await qc.invalidateQueries({ queryKey: qk.healthFacts })
+      toast.success('AyuCard profile saved securely to PostgreSQL. It will reload automatically next login.')
+    } catch (err) {
+      toast.error(describeError(err))
+    } finally {
+      setSavingCard(false)
+    }
+  }
 
   const medList = (meds.data?.data ?? []).slice(0, 5)
   const factList = (facts.data?.data ?? []).slice(0, 5)
@@ -130,6 +175,9 @@ export function AyuCardPage() {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" loading={savingCard} onClick={saveCardToDatabase}>
+                <Save /> Save Passport to Database
+              </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
                 <Printer /> Print / Save Health Card
               </Button>

@@ -47,22 +47,43 @@ def _b64u_decode(s: str) -> bytes:
 
 
 def create_access_token(payload: dict[str, Any], ttl_seconds: int = 3600) -> str:
+    """Issue a standard 3-segment RFC 7519 HS256 JWT (`header.payload.signature`)."""
     settings = get_settings()
     now = int(time.time())
-    body = {**payload, "iat": now, "exp": now + ttl_seconds}
-    seg = _b64u_encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
-    sig = hmac.new(settings.signing_key_bytes, seg.encode("ascii"), hashlib.sha256).digest()
-    return f"{seg}.{_b64u_encode(sig)}"
+    header = {"alg": "HS256", "typ": "JWT"}
+    body = {
+        "iss": "ayusethu-api",
+        "aud": "ayusethu-web",
+        "jti": secrets.token_hex(12),
+        **payload,
+        "iat": now,
+        "exp": now + ttl_seconds,
+    }
+    hdr_b64 = _b64u_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+    pay_b64 = _b64u_encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
+    signing_input = f"{hdr_b64}.{pay_b64}"
+    sig = hmac.new(settings.signing_key_bytes, signing_input.encode("ascii"), hashlib.sha256).digest()
+    return f"{signing_input}.{_b64u_encode(sig)}"
 
 
 def decode_access_token(token: str) -> dict[str, Any] | None:
+    """Verify 3-segment HS256 JWT signature, header, issuer, audience, and expiry."""
     settings = get_settings()
     try:
-        seg, sig_s = token.split(".", 1)
-        expected_sig = hmac.new(settings.signing_key_bytes, seg.encode("ascii"), hashlib.sha256).digest()
-        if not hmac.compare_digest(_b64u_decode(sig_s), expected_sig):
+        parts = token.split(".")
+        if len(parts) != 3:
             return None
-        body = json.loads(_b64u_decode(seg).decode("utf-8"))
+        hdr_b64, pay_b64, sig_b64 = parts
+        signing_input = f"{hdr_b64}.{pay_b64}"
+        expected_sig = hmac.new(settings.signing_key_bytes, signing_input.encode("ascii"), hashlib.sha256).digest()
+        if not hmac.compare_digest(_b64u_decode(sig_b64), expected_sig):
+            return None
+        header = json.loads(_b64u_decode(hdr_b64).decode("utf-8"))
+        if header.get("alg") != "HS256" or header.get("typ") != "JWT":
+            return None
+        body = json.loads(_b64u_decode(pay_b64).decode("utf-8"))
+        if body.get("iss") != "ayusethu-api" or body.get("aud") != "ayusethu-web":
+            return None
         if int(body.get("exp", 0)) < int(time.time()):
             return None
         return body

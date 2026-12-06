@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { Bell, ChevronLeft, ChevronRight, Globe, LogOut, Search, Wifi, WifiOff } from 'lucide-react'
@@ -21,6 +22,7 @@ import { api } from '@/services/api/endpoints'
 import { isApiConfigured } from '@/lib/env'
 
 export function DesktopSidebar() {
+  const qc = useQueryClient()
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
   const locale = useUiStore((s) => s.locale)
@@ -75,6 +77,7 @@ export function DesktopSidebar() {
     const clerkOut = (window as unknown as { __ayusethuClerkSignOut?: () => Promise<void> }).__ayusethuClerkSignOut
     if (clerkOut) await clerkOut()
     await signOutFirebase()
+    qc.clear()
     signOut()
     navigate('/auth/login')
   }

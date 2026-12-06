@@ -758,5 +758,65 @@ def test_cache_schemes_hospitals_vault_assistant_email_and_cross_notifications(c
     assert tr2.status_code == 200 and tr2.json()["translations"]["Save Goal"] == "ಲಕ್ಷ್ಯ ಉಳಿಸಿ"
 
 
+def test_jwt_rfc7519_security_headers_and_logout_login_persistence(client: TestClient):
+    import base64
+    import json as _json
+
+    tok1, _ = _signup_and_login(client, "persist-jwt@example.org")
+
+    # 1. Verify standard 3-segment RFC 7519 HS256 JWT format & claims
+    parts = tok1.split(".")
+    assert len(parts) == 3
+
+    def _b64j(seg: str) -> dict:
+        pad = "=" * (-len(seg) % 4)
+        return _json.loads(base64.urlsafe_b64decode((seg + pad).encode("ascii")).decode("utf-8"))
+
+    hdr = _b64j(parts[0])
+    pay = _b64j(parts[1])
+    assert hdr["alg"] == "HS256" and hdr["typ"] == "JWT"
+    assert pay["iss"] == "ayusethu-api" and pay["aud"] == "ayusethu-web" and "jti" in pay and "sub" in pay and "sid" in pay
+
+    # 2. Verify security headers & Cache-Control policies
+    sch = client.get("/api/v1/schemes")
+    assert sch.headers.get("x-content-type-options") == "nosniff"
+    assert sch.headers.get("x-frame-options") == "DENY"
+    assert sch.headers.get("cache-control") == "public, max-age=300"
+
+    me = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok1}"})
+    assert me.status_code == 200
+    assert me.headers.get("cache-control") == "no-store"
+
+    # 3. Persist goals, AyuCard health facts, follow-up reminder, and encrypted vault document
+    assert client.post("/api/v1/goals", headers={"Authorization": f"Bearer {tok1}"}, json={"label": "Cycle 20m", "progress": 10, "target": 20, "unit": "min"}).status_code == 201
+    assert client.post("/api/v1/health-facts", headers={"Authorization": f"Bearer {tok1}"}, json={"fact_type": "history", "label": "AyuCard Blood Group", "value": "AB+", "user_consented": True}).status_code == 201
+    assert client.post("/api/v1/followups", headers={"Authorization": f"Bearer {tok1}"}, json={"title": "Cycle 20m (Every 2 days)", "kind": "reminder", "facility": "Every 2 days · 07:30", "due_at": "2026-12-09T07:30:00+05:30"}).status_code == 201
+    up = client.post("/api/v1/records/upload", headers={"Authorization": f"Bearer {tok1}"}, files={"file": ("ecg.txt", b"Sinus rhythm normal", "text/plain")}, data={"title": "ECG Note", "category": "report", "folder": "Lab reports"})
+    assert up.status_code == 201
+    rec_id = up.json()["id"]
+
+    # 4. Log out -> old JWT is strictly revoked (401)
+    assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {tok1}"}).status_code == 200
+    assert client.get("/api/v1/goals", headers={"Authorization": f"Bearer {tok1}"}).status_code == 401
+
+    # 5. Re-login -> fresh JWT returned and ALL DB-persisted data reloads intact
+    li = client.post("/api/v1/auth/login", json={"email": "persist-jwt@example.org", "password": "StrongPassword123!"})
+    assert li.status_code == 200
+    tok2 = li.json()["accessToken"]
+    assert tok2 != tok1 and len(tok2.split(".")) == 3
+
+    goals_after = client.get("/api/v1/goals", headers={"Authorization": f"Bearer {tok2}"}).json()
+    facts_after = client.get("/api/v1/health-facts", headers={"Authorization": f"Bearer {tok2}"}).json()
+    followups_after = client.get("/api/v1/followups", headers={"Authorization": f"Bearer {tok2}"}).json()
+    records_after = client.get("/api/v1/records", headers={"Authorization": f"Bearer {tok2}"}).json()
+    dl_after = client.get(f"/api/v1/records/{rec_id}/download", headers={"Authorization": f"Bearer {tok2}"})
+
+    assert any(g["label"] == "Cycle 20m" and g["progress"] == 10 for g in goals_after)
+    assert any(f["label"] == "AyuCard Blood Group" and f["value"] == "AB+" for f in facts_after)
+    assert any(f["title"] == "Cycle 20m (Every 2 days)" for f in followups_after)
+    assert any(r["id"] == rec_id and r["title"] == "ECG Note" for r in records_after)
+    assert dl_after.status_code == 200 and dl_after.content == b"Sinus rhythm normal"
+
+
 
 

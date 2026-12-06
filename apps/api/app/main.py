@@ -45,7 +45,14 @@ def create_app() -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), payment=()"
         response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
+
+        path = request.url.path
+        if path.startswith(("/api/v1/auth", "/api/v1/records", "/api/v1/privacy")):
+            response.headers["Cache-Control"] = "no-store"
+        elif path in {"/api/v1/schemes", "/api/v1/hospitals"} and request.method == "GET":
+            response.headers["Cache-Control"] = "public, max-age=300"
         return response
 
     app.include_router(api_router)
