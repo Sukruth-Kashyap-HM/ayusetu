@@ -2,7 +2,7 @@ import * as React from 'react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
-import { ClerkProvider, useClerk, useUser } from '@clerk/react'
+import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react'
 import { Workbox } from 'workbox-window'
 import { AppProviders } from '@/app/providers'
 import { router } from '@/routes/router'
@@ -17,6 +17,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 function ClerkSessionBridge() {
+  const { getToken } = useAuth()
   const { isLoaded, isSignedIn, user: clerkUser } = useUser()
   const { signOut: clerkSignOut } = useClerk()
   const syncedIdRef = React.useRef<string | null>(null)
@@ -41,18 +42,24 @@ function ClerkSessionBridge() {
     }
     if (syncedIdRef.current === clerkUser.id && current.accessToken) return
     syncedIdRef.current = clerkUser.id
-    api.auth
-      .clerkExchange({ clerk_user_id: clerkUser.id, full_name: clerkUser.fullName ?? undefined })
-      .then((res) => {
+    void (async () => {
+      try {
+        const sessionToken = await getToken().catch(() => null)
+        const res = await api.auth.clerkExchange({
+          clerk_user_id: clerkUser.id,
+          full_name: clerkUser.fullName ?? undefined,
+          email: clerkEmail || undefined,
+          session_token: sessionToken ?? undefined,
+        })
         useSessionStore.getState().setUser(res.user, { accessToken: res.accessToken, isDemo: false })
         if (window.location.pathname.startsWith('/auth')) {
           void router.navigate('/app')
         }
-      })
-      .catch(() => {
+      } catch {
         syncedIdRef.current = null
-      })
-  }, [isLoaded, isSignedIn, clerkUser])
+      }
+    })()
+  }, [isLoaded, isSignedIn, clerkUser, getToken])
 
   return null
 }

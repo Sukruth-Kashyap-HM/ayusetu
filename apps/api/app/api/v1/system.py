@@ -69,7 +69,7 @@ def ready(db: Session = Depends(get_db)):
         "hf_token_configured": bool(settings.HF_TOKEN),
         "groq_configured": settings.groq_configured,
         "gemini_configured": settings.gemini_configured,
-        "clerk_configured": bool(settings.CLERK_SECRET_KEY),
+        "clerk_configured": bool(settings.CLERK_SECRET_KEY or settings.CLERK_FRONTEND_API),
         "turnstile_configured": settings.turnstile_configured,
         "turn_configured": bool(settings.effective_turn_urls),
         "cache": app_cache.stats(),

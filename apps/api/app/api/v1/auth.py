@@ -406,39 +406,105 @@ def verify_backup_code_endpoint(body: TotpVerifyBody, ctx: AuthContext = Depends
 class ClerkExchangeBody(BaseModel):
     clerk_user_id: str = Field(min_length=4, max_length=128)
     full_name: str | None = Field(default=None, max_length=160)
+    email: EmailStr | None = None
+    session_token: str | None = Field(default=None, max_length=4096)
+
+
+async def _verify_clerk_jwks_jwt(session_token: str, expected_sub: str, frontend_api: str) -> dict:
+    """Verify Clerk RS256 session JWT against the instance's cached public JWKS."""
+    import base64
+    import json as _json
+    import time as _time
+    import httpx
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from app.core.cache import app_cache
+
+    def _b64d(seg: str) -> bytes:
+        return base64.urlsafe_b64decode((seg + "=" * (-len(seg) % 4)).encode("ascii"))
+
+    parts = session_token.split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=401, detail="Invalid Clerk session JWT format.")
+    hdr = _json.loads(_b64d(parts[0]).decode("utf-8"))
+    pay = _json.loads(_b64d(parts[1]).decode("utf-8"))
+    if hdr.get("alg") != "RS256":
+        raise HTTPException(status_code=401, detail="Unsupported Clerk JWT algorithm.")
+
+    base_url = frontend_api.strip().rstrip("/")
+    cache_key = f"clerk_jwks:{base_url}"
+    jwks = app_cache.get(cache_key)
+    if not isinstance(jwks, list):
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.get(f"{base_url}/.well-known/jwks.json")
+        if r.status_code != 200:
+            raise HTTPException(status_code=503, detail="Failed to fetch Clerk public JWKS.")
+        jwks = r.json().get("keys") or []
+        app_cache.set(cache_key, jwks, ttl_seconds=3600)
+
+    kid = hdr.get("kid")
+    jwk = next((k for k in jwks if not kid or k.get("kid") == kid), None)
+    if not jwk or "n" not in jwk or "e" not in jwk:
+        raise HTTPException(status_code=401, detail="Clerk JWKS signing key not found.")
+
+    n_int = int.from_bytes(_b64d(str(jwk["n"])), "big")
+    e_int = int.from_bytes(_b64d(str(jwk["e"])), "big")
+    pub_key = rsa.RSAPublicNumbers(e_int, n_int).public_key()
+    signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
+    try:
+        pub_key.verify(_b64d(parts[2]), signing_input, padding.PKCS1v15(), hashes.SHA256())
+    except Exception:
+        raise HTTPException(status_code=401, detail="Clerk session JWT signature verification failed.")
+
+    now = int(_time.time())
+    if int(pay.get("exp", 0)) < now:
+        raise HTTPException(status_code=401, detail="Clerk session JWT expired.")
+    if pay.get("sub") != expected_sub:
+        raise HTTPException(status_code=401, detail="Clerk session subject mismatch.")
+    iss = str(pay.get("iss") or "").rstrip("/")
+    if iss and iss != base_url:
+        raise HTTPException(status_code=401, detail="Clerk session issuer mismatch.")
+    return pay
 
 
 @router.post("/clerk-exchange")
 async def clerk_exchange(body: ClerkExchangeBody, request: Request, db: Session = Depends(get_db)):
-    """Verify a signed-in Clerk user live against Clerk Backend API and issue a Neon-backed AYUSETHU JWT."""
+    """Verify a signed-in Clerk user (via RS256 JWKS session JWT or Clerk Secret API) and issue an AYUSETHU JWT."""
     settings = get_settings()
-    if not settings.CLERK_SECRET_KEY:
-        raise HTTPException(status_code=503, detail="CLERK_SECRET_KEY is not configured on backend.")
+    if not settings.CLERK_SECRET_KEY and not settings.CLERK_FRONTEND_API:
+        raise HTTPException(status_code=503, detail="Clerk verification is not configured on backend.")
 
-    import httpx
+    email = ""
+    full_name_remote = ""
+    is_verified = True
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(
-            f"https://api.clerk.com/v1/users/{body.clerk_user_id}",
-            headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"},
-        )
-    if resp.status_code != 200:
-        raise HTTPException(status_code=401, detail="Clerk user verification failed.")
+    if body.session_token and settings.CLERK_FRONTEND_API:
+        claims = await _verify_clerk_jwks_jwt(body.session_token, body.clerk_user_id, settings.CLERK_FRONTEND_API)
+        email = str(claims.get("email") or body.email or "").lower().strip()
 
-    c_data = resp.json()
-    emails = c_data.get("email_addresses") or []
-    primary_id = c_data.get("primary_email_address_id")
-    primary_obj = next((e for e in emails if e.get("id") == primary_id), emails[0] if emails else None)
-    email = str((primary_obj or {}).get("email_address") or "").lower().strip()
+    if not email and settings.CLERK_SECRET_KEY:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"https://api.clerk.com/v1/users/{body.clerk_user_id}",
+                headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"},
+            )
+        if resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="Clerk user verification failed.")
+
+        c_data = resp.json()
+        emails = c_data.get("email_addresses") or []
+        primary_id = c_data.get("primary_email_address_id")
+        primary_obj = next((e for e in emails if e.get("id") == primary_id), emails[0] if emails else None)
+        email = str((primary_obj or {}).get("email_address") or body.email or "").lower().strip()
+        is_verified = ((primary_obj or {}).get("verification") or {}).get("status") == "verified"
+        full_name_remote = " ".join(x for x in [c_data.get("first_name"), c_data.get("last_name")] if x).strip()
+
     if not email:
         raise HTTPException(status_code=400, detail="Verified Clerk email address missing.")
 
-    is_verified = ((primary_obj or {}).get("verification") or {}).get("status") == "verified"
-    full_name = (
-        (body.full_name or "").strip()
-        or " ".join(x for x in [c_data.get("first_name"), c_data.get("last_name")] if x).strip()
-        or email.split("@")[0]
-    )
+    full_name = (body.full_name or "").strip() or full_name_remote or email.split("@")[0]
 
     user = db.query(User).filter(User.email == email, User.deleted_at.is_(None)).first()
     if not user:

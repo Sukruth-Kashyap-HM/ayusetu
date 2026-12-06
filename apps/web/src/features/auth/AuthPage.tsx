@@ -4,7 +4,7 @@ import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { AnimatePresence, motion } from 'motion/react'
-import { SignIn, SignUp, useUser } from '@clerk/react'
+import { SignIn, SignUp, useAuth, useUser } from '@clerk/react'
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, FlaskConical, KeyRound, Lock, Mail, ShieldAlert, Sparkles, UserRound } from 'lucide-react'
 import { AuthShell } from './AuthShell'
 import { Button } from '@/components/ui/button'
@@ -78,6 +78,7 @@ class ClerkBoundary extends React.Component<{ children: React.ReactNode }, { has
 }
 
 function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
+  const { getToken } = useAuth()
   const { isLoaded, isSignedIn, user: clerkUser } = useUser()
   const setUser = useSessionStore((s) => s.setUser)
   const navigate = useNavigate()
@@ -90,17 +91,24 @@ function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
     syncedRef.current = clerkUser.id
     setExchanging(true)
     setErrMsg(null)
-    api.auth
-      .clerkExchange({ clerk_user_id: clerkUser.id, full_name: clerkUser.fullName ?? undefined })
-      .then((res) => {
+    void (async () => {
+      try {
+        const sessionToken = await getToken().catch(() => null)
+        const res = await api.auth.clerkExchange({
+          clerk_user_id: clerkUser.id,
+          full_name: clerkUser.fullName ?? undefined,
+          email: clerkUser.primaryEmailAddress?.emailAddress ?? undefined,
+          session_token: sessionToken ?? undefined,
+        })
         setUser(res.user, { accessToken: res.accessToken, isDemo: false })
         navigate('/app')
-      })
-      .catch((err) => {
+      } catch (err) {
         setErrMsg(describeError(err))
-      })
-      .finally(() => setExchanging(false))
-  }, [isLoaded, isSignedIn, clerkUser, setUser, navigate])
+      } finally {
+        setExchanging(false)
+      }
+    })()
+  }, [isLoaded, isSignedIn, clerkUser, getToken, setUser, navigate])
 
   const clerkAppearance = {
     elements: {

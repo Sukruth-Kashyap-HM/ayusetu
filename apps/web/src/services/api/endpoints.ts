@@ -150,7 +150,7 @@ export const api = {
       apiRequest<{ verified: boolean; remainingBackupCodes: number }>('/api/v1/auth/mfa/backup-codes/verify', { method: 'POST', body: { code } }),
     mfaDisable: (password: string) =>
       apiRequest<{ mfaEnrolled: boolean; user: SessionUser }>('/api/v1/auth/mfa/totp', { method: 'DELETE', body: { password } }),
-    clerkExchange: (body: { clerk_user_id: string; full_name?: string }) =>
+    clerkExchange: (body: { clerk_user_id: string; full_name?: string; email?: string; session_token?: string }) =>
       apiRequest<{ accessToken: string; expiresAt: string; user: SessionUser }>('/api/v1/auth/clerk-exchange', { method: 'POST', body }),
   },
   health: {

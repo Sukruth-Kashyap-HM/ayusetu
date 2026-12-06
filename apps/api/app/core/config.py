@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     FIREBASE_PRIVATE_KEY: str = ""
     GOOGLE_APPLICATION_CREDENTIALS: str = ""
     CLERK_SECRET_KEY: str = ""
+    CLERK_FRONTEND_API: str = ""
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

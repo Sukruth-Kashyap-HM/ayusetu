@@ -904,5 +904,67 @@ def test_cloudflare_turnstile_siteverify_and_auth_protection(client: TestClient,
     assert ok_login.status_code == 200 and len(ok_login.json()["accessToken"].split(".")) == 3
 
 
+def test_clerk_jwks_session_jwt_exchange(client: TestClient, monkeypatch):
+    import base64
+    import json as _json
+    import time as _time
+    import httpx
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from app.core.config import get_settings
+
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_nums = priv.public_key().public_numbers()
+
+    def _b64u(b: bytes) -> str:
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
+
+    def _int_b64u(val: int) -> str:
+        raw = val.to_bytes((val.bit_length() + 7) // 8, "big")
+        return _b64u(raw)
+
+    hdr = _b64u(_json.dumps({"alg": "RS256", "kid": "test-kid-1"}).encode("utf-8"))
+    pay = _b64u(
+        _json.dumps(
+            {
+                "sub": "user_clerk_jwks_1",
+                "iss": "https://test-clerk.example.dev",
+                "email": "clerk-jwks@example.org",
+                "exp": int(_time.time()) + 300,
+            }
+        ).encode("utf-8")
+    )
+    sig = _b64u(priv.sign(f"{hdr}.{pay}".encode("ascii"), padding.PKCS1v15(), hashes.SHA256()))
+    clerk_jwt = f"{hdr}.{pay}.{sig}"
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "CLERK_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "CLERK_FRONTEND_API", "https://test-clerk.example.dev")
+
+    async def fake_jwks_get(self, url, **kwargs):
+        class R:
+            status_code = 200
+            def json(self):
+                return {"keys": [{"kid": "test-kid-1", "kty": "RSA", "n": _int_b64u(pub_nums.n), "e": _int_b64u(pub_nums.e)}]}
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_jwks_get)
+
+    ex = client.post(
+        "/api/v1/auth/clerk-exchange",
+        json={"clerk_user_id": "user_clerk_jwks_1", "full_name": "Clerk Email User", "session_token": clerk_jwt},
+    )
+    assert ex.status_code == 200, ex.text
+    assert ex.json()["user"]["email"] == "clerk-jwks@example.org"
+    assert len(ex.json()["accessToken"].split(".")) == 3
+
+    # Tampered signature rejects with 401
+    bad = client.post(
+        "/api/v1/auth/clerk-exchange",
+        json={"clerk_user_id": "user_clerk_jwks_1", "session_token": clerk_jwt + "tamper"},
+    )
+    assert bad.status_code == 401
+
+
 
 
