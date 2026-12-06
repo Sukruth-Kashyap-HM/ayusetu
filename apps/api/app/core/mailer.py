@@ -40,17 +40,45 @@ async def send_email_with_attachment(
             filename=attachment_filename,
         )
 
-    try:
-        await aiosmtplib.send(
-            msg,
-            hostname=settings.SMTP_HOST,
-            port=settings.SMTP_PORT,
-            username=settings.SMTP_USERNAME,
-            password=settings.SMTP_PASSWORD,
-            start_tls=settings.SMTP_USE_TLS,
-            use_tls=settings.SMTP_USE_SSL,
-            timeout=15,
-        )
-        return {"sent": True, "reason": "delivered"}
-    except Exception as exc:
-        return {"sent": False, "reason": f"SMTP delivery error ({type(exc).__name__})."}
+    pwd = (settings.SMTP_PASSWORD or "").replace(" ", "").strip()
+    user = (settings.SMTP_USERNAME or "").strip()
+
+    last_exc: Exception | None = None
+    attempts: list[tuple[int, bool, bool]] = [(int(settings.SMTP_PORT or 587), bool(settings.SMTP_USE_TLS), bool(settings.SMTP_USE_SSL))]
+    if attempts[0][0] != 465:
+        attempts.append((465, False, True))
+
+    for port, start_tls, use_tls in attempts:
+        try:
+            await aiosmtplib.send(
+                msg,
+                hostname=settings.SMTP_HOST.strip(),
+                port=port,
+                username=user,
+                password=pwd,
+                start_tls=start_tls,
+                use_tls=use_tls,
+                timeout=15,
+            )
+            return {"sent": True, "reason": "delivered"}
+        except aiosmtplib.SMTPAuthenticationError as exc:
+            return {
+                "sent": False,
+                "reason": (
+                    f"Gmail SMTP rejected credentials (535 BadCredentials: {str(exc).splitlines()[0] if str(exc) else 'invalid App Password'}). "
+                    "Generate a fresh 16-character Gmail App Password at myaccount.google.com/apppasswords and set SMTP_PASSWORD in .env."
+                ),
+            }
+        except Exception as exc:
+            last_exc = exc
+
+    err_name = type(last_exc).__name__ if last_exc else "SMTPError"
+    if err_name == "SMTPServerDisconnected":
+        return {
+            "sent": False,
+            "reason": (
+                "Gmail SMTP closed the authentication handshake (invalid/revoked Gmail App Password in .env). "
+                "Update SMTP_PASSWORD with a new 16-character App Password from myaccount.google.com/apppasswords."
+            ),
+        }
+    return {"sent": False, "reason": f"SMTP delivery error ({err_name})."}

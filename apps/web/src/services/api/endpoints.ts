@@ -111,6 +111,8 @@ export const api = {
     health: (o?: Sig) => apiRequest<{ status: string; app: string; env: string; host: string; port: number }>('/health', o),
     ready: (o?: Sig) => apiRequest<Record<string, unknown>>('/ready', o),
     networkInfo: (o?: Sig) => apiRequest<NetworkInfoResponse>('/api/v1/system/network-info', o),
+    translate: (body: { target_lang: 'hi' | 'kn'; texts: string[] }) =>
+      apiRequest<{ targetLang: 'hi' | 'kn'; translations: Record<string, string> }>('/api/v1/system/translate', { method: 'POST', body }),
   },
   auth: {
     signup: (body: {
@@ -383,6 +385,7 @@ export const api = {
     create: (body: { title: string; kind: string; facility?: string; due_at: string }, o?: Sig) => apiRequest<FollowUp>('/api/v1/followups', { method: 'POST', body, ...o }),
     updateStatus: (id: string, status: string) =>
       apiRequest<FollowUp>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status } }),
+    remove: (id: string) => apiRequest<{ deleted: boolean }>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
   goals: {
     list: (o?: Sig) => apiRequest<HealthGoal[]>('/api/v1/goals', o),

@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 import { TooltipProvider } from '@/components/ui/primitives'
 import { useApplyTheme } from '@/hooks/use-media'
 import { bindConnectivity } from '@/stores/connectivity'
+import { useGlobalPageTranslator } from '@/lib/auto-translate'
 import { ApiError } from '@/services/api/client'
 
 const queryClient = new QueryClient({
@@ -23,6 +24,7 @@ const queryClient = new QueryClient({
 
 function RuntimeEffects() {
   const theme = useApplyTheme()
+  useGlobalPageTranslator()
   React.useEffect(() => {
     bindConnectivity()
   }, [])

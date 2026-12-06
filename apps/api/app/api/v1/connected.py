@@ -919,8 +919,26 @@ def delete_medication(mid: str, ctx: AuthContext = Depends(get_current_auth), db
 def create_followup(body: FollowUpCreateBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     f = FollowUp(user_id=ctx.user.id, title=body.title, kind=body.kind, facility=body.facility, due_at=body.due_at)
     db.add(f)
+    db.add(
+        Notification(
+            user_id=ctx.user.id,
+            title=f"Reminder scheduled: {f.title}",
+            body=f"{f.facility or f.kind} · Due {f.due_at.strftime('%Y-%m-%d %H:%M')}.",
+            kind="goal_reminder",
+        )
+    )
     db.commit()
     return {"id": f.id, "title": f.title, "kind": f.kind, "facility": f.facility, "dueAt": f.due_at.isoformat(), "status": f.status}
+
+
+@router.delete("/followups/{fid}")
+def delete_followup(fid: str, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
+    f = db.query(FollowUp).filter(FollowUp.id == fid, FollowUp.user_id == ctx.user.id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Follow-up not found.")
+    db.delete(f)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.get("/grievances")

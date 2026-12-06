@@ -63,6 +63,8 @@ export const router = createBrowserRouter([
   { path: '/', element: withSuspense(<LandingPage />) },
   { path: '/auth/login', element: withSuspense(<AuthPage />) },
   { path: '/auth/signup', element: withSuspense(<AuthPage />) },
+  { path: '/sso-callback', element: withSuspense(<AuthPage />) },
+  { path: '/auth/sso-callback', element: withSuspense(<AuthPage />) },
   { path: '/login', element: <Navigate to="/auth/login" replace /> },
   { path: '/signup', element: <Navigate to="/auth/signup" replace /> },
   { path: '/auth/verify-otp', element: withSuspense(<VerifyOtpPage />) },

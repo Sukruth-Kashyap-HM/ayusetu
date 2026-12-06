@@ -27,6 +27,7 @@ import { getApiBaseUrl, getWsBaseUrl, setApiBaseUrlOverride } from '@/lib/env'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore, type Locale, type ThemePref } from '@/stores/ui'
 import { LOCALE_LABELS, useT } from '@/lib/i18n'
+import { GoalCalendar } from './GoalCalendar'
 import { clearOfflineQueue } from '@/services/offline/queue'
 import { formatDateTime } from '@/lib/utils'
 import type { Role } from '@/types/domain'
@@ -210,6 +211,7 @@ export function GoalsPage() {
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={t('personal.goalsEyebrow')} title={t('personal.goalsTitle')} badge={<SourceBadge source={goals.data?.source} />} />
+      <GoalCalendar goals={goals.data?.data ?? []} />
       <div className="grid gap-5 md:grid-cols-2">
         <Panel>
           <PanelHeader icon={<Target />} title={t('personal.dailyGoals')} />

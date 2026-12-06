@@ -121,12 +121,21 @@ function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
           Verifying Clerk Google / Email OTP session with AYUSETHU database…
         </div>
       ) : isSignup ? (
-        <SignUp routing="hash" appearance={clerkAppearance} />
+        <SignUp routing="hash" fallbackRedirectUrl="/auth/signup#clerk-done" forceRedirectUrl="/auth/signup#clerk-done" appearance={clerkAppearance} />
       ) : (
-        <SignIn routing="hash" appearance={clerkAppearance} />
+        <SignIn routing="hash" fallbackRedirectUrl="/auth/login#clerk-done" forceRedirectUrl="/auth/login#clerk-done" appearance={clerkAppearance} />
       )}
     </div>
   )
+}
+
+function initialAuthMethod(): 'password' | 'clerk' {
+  if (typeof window === 'undefined') return 'password'
+  const marker = `${window.location.hash}${window.location.search}`.toLowerCase()
+  if (marker.includes('sso-callback') || marker.includes('__clerk') || marker.includes('clerk-done') || marker.includes('factor') || marker.includes('verify')) {
+    return 'clerk'
+  }
+  return sessionStorage.getItem('ayusethu.authMethod') === 'clerk' ? 'clerk' : 'password'
 }
 
 export function AuthPage() {
@@ -135,7 +144,15 @@ export function AuthPage() {
   const isSignup = location.pathname.includes('/signup')
   const setUser = useSessionStore((s) => s.setUser)
 
-  const [authMethod, setAuthMethod] = React.useState<'password' | 'clerk'>('password')
+  const [authMethod, setAuthMethod] = React.useState<'password' | 'clerk'>(initialAuthMethod)
+  const selectAuthMethod = (m: 'password' | 'clerk') => {
+    setAuthMethod(m)
+    try {
+      sessionStorage.setItem('ayusethu.authMethod', m)
+    } catch {
+      /* ignore storage restrictions */
+    }
+  }
   const [showPw, setShowPw] = React.useState(false)
   const [authError, setAuthError] = React.useState<string | null>(null)
   const [morphing, setMorphing] = React.useState(false)
@@ -290,7 +307,8 @@ export function AuthPage() {
           ai_consent: Boolean(values.aiConsent),
         })
         setUser(res.user, { accessToken: res.accessToken, isDemo: false })
-        navigate('/app')
+        setOtpPendingEmail(res.user.email)
+        await sendEmailOtpChallenge(res.user.email)
         return
       }
 
@@ -411,14 +429,14 @@ export function AuthPage() {
                 <div className="mb-5 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-1 text-xs">
                   <button
                     type="button"
-                    onClick={() => setAuthMethod('password')}
+                    onClick={() => selectAuthMethod('password')}
                     className={`rounded-lg px-3 py-2 font-medium transition ${authMethod === 'password' ? 'bg-primary text-white shadow' : 'text-[#9DB4C7] hover:text-white'}`}
                   >
                     Email & Password
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAuthMethod('clerk')}
+                    onClick={() => selectAuthMethod('clerk')}
                     className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-medium transition ${authMethod === 'clerk' ? 'bg-primary text-white shadow' : 'text-[#9DB4C7] hover:text-white'}`}
                   >
                     <Sparkles className="size-3.5" /> Clerk (Google / OTP)

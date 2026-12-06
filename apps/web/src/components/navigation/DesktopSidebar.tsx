@@ -72,6 +72,8 @@ export function DesktopSidebar() {
     if (isApiConfigured) {
       await api.auth.logout().catch(() => undefined)
     }
+    const clerkOut = (window as unknown as { __ayusethuClerkSignOut?: () => Promise<void> }).__ayusethuClerkSignOut
+    if (clerkOut) await clerkOut()
     await signOutFirebase()
     signOut()
     navigate('/auth/login')

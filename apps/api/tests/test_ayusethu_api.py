@@ -729,6 +729,34 @@ def test_cache_schemes_hospitals_vault_assistant_email_and_cross_notifications(c
     assert "Document email transfer sent" in titles
     assert "Hospital complaint saved" in titles
 
+    # 5. Goal calendar reminder scheduling -> Notification cross-link -> delete
+    fu = client.post(
+        "/api/v1/followups",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"title": "Morning walk (Every 2 days)", "kind": "reminder", "facility": "Every 2 days · 07:30", "due_at": "2026-12-08T07:30:00+05:30"},
+    )
+    assert fu.status_code == 201
+    fu_id = fu.json()["id"]
+    notifs2 = client.get("/api/v1/notifications", headers={"Authorization": f"Bearer {tok}"}).json()
+    assert any("Reminder scheduled: Morning walk" in n["title"] for n in notifs2)
+    assert client.delete(f"/api/v1/followups/{fu_id}", headers={"Authorization": f"Bearer {tok}"}).json()["deleted"] is True
+
+    # 6. Full-website UI batch translate with 24h TTL cache
+    async def fake_tr_post(self, url, **kwargs):
+        class R:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"choices": [{"message": {"content": '{"items":{"Save Goal":"ಲಕ್ಷ್ಯ ಉಳಿಸಿ"}}'}}]}
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_tr_post)
+    tr1 = client.post("/api/v1/system/translate", json={"target_lang": "kn", "texts": ["Save Goal"]})
+    assert tr1.status_code == 200 and tr1.json()["translations"]["Save Goal"] == "ಲಕ್ಷ್ಯ ಉಳಿಸಿ"
+    tr2 = client.post("/api/v1/system/translate", json={"target_lang": "kn", "texts": ["Save Goal"]})
+    assert tr2.status_code == 200 and tr2.json()["translations"]["Save Goal"] == "ಲಕ್ಷ್ಯ ಉಳಿಸಿ"
+
 
 
 

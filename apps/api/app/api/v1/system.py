@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 import socket
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.ai_providers import generate_with_fallback
 from app.core.cache import app_cache
 from app.core.config import get_settings
 from app.db.session import get_db
@@ -99,3 +104,66 @@ def network_info(request: Request):
             "Over plain HTTP on a LAN IP, AYUSETHU provides a file-picker camera/photo fallback."
         ),
     }
+
+
+class TranslateUiBody(BaseModel):
+    target_lang: Literal["hi", "kn"]
+    texts: list[str] = Field(min_length=1, max_length=80)
+
+
+@router.post("/api/v1/system/translate")
+async def translate_ui_batch(body: TranslateUiBody):
+    """Translate batches of UI strings into Hindi or Kannada with 24h TTL caching."""
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in body.texts:
+        s = raw.strip()
+        if not s or len(s) > 400 or s in seen:
+            continue
+        seen.add(s)
+        cleaned.append(s)
+
+    translations: dict[str, str] = {}
+    misses: list[str] = []
+    for txt in cleaned:
+        key = f"ui_tr:{body.target_lang}:{hashlib.sha256(txt.encode('utf-8')).hexdigest()[:20]}"
+        cached = app_cache.get(key)
+        if isinstance(cached, str) and cached:
+            translations[txt] = cached
+        else:
+            misses.append(txt)
+
+    if misses:
+        lang_name = "Hindi (Devanagari script)" if body.target_lang == "hi" else "Kannada (Kannada script)"
+        prompt_payload = json.dumps(misses, ensure_ascii=False)
+        system_prompt = (
+            f"You are an expert UI localizer for a rural healthcare web app in India. "
+            f"Translate every English UI string in the JSON array into natural, clear, simple {lang_name}. "
+            "Preserve numbers, units, and technical acronyms (AYUSETHU, AyuCard, DICOM, PDF, QR, SMTP, Clerk, AI, ML, 108/112, PM-JAY). "
+            'Return ONLY valid JSON of the form {"items":{"original":"translated"}}.'
+        )
+        res = await generate_with_fallback(
+            system_prompt=system_prompt,
+            user_prompt=f"Translate these UI strings:\n{prompt_payload}",
+            prefer="groq",
+            json_mode=True,
+        )
+        mapped: dict[str, Any] = {}
+        if res.ok:
+            if isinstance(res.structured, dict):
+                mapped = res.structured.get("items") if isinstance(res.structured.get("items"), dict) else res.structured
+            elif res.text:
+                try:
+                    parsed = json.loads(res.text)
+                    mapped = parsed.get("items") if isinstance(parsed, dict) and isinstance(parsed.get("items"), dict) else (parsed if isinstance(parsed, dict) else {})
+                except Exception:
+                    mapped = {}
+        for txt in misses:
+            tr_val = mapped.get(txt)
+            if isinstance(tr_val, str) and tr_val.strip():
+                val = tr_val.strip()
+                translations[txt] = val
+                key = f"ui_tr:{body.target_lang}:{hashlib.sha256(txt.encode('utf-8')).hexdigest()[:20]}"
+                app_cache.set(key, val, ttl_seconds=86400)
+
+    return {"targetLang": body.target_lang, "translations": translations}

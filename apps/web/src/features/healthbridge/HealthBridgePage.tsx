@@ -73,6 +73,7 @@ export function HealthBridgePage() {
   const [transferEmail, setTransferEmail] = React.useState('')
   const [transferNote, setTransferNote] = React.useState('')
   const [sendingEmail, setSendingEmail] = React.useState(false)
+  const [emailStatus, setEmailStatus] = React.useState<{ ok: boolean; message: string } | null>(null)
 
   // Real sharing form state
   const [shareEmail, setShareEmail] = React.useState('')
@@ -242,23 +243,42 @@ export function HealthBridgePage() {
     e.preventDefault()
     if (!selected || !transferEmail.trim()) return
     setSendingEmail(true)
+    setEmailStatus(null)
     try {
       const res = await api.records.emailTransfer(selected.id, {
         recipient_email: transferEmail.trim(),
         note: transferNote.trim() || undefined,
       })
       if (res.sent) {
-        toast.success(`Decrypted file "${res.filename}" emailed via SMTP to ${res.recipient}.`)
+        const msg = `Decrypted file "${res.filename}" emailed via SMTP to ${res.recipient}.`
+        setEmailStatus({ ok: true, message: msg })
+        toast.success(msg)
         setTransferEmail('')
         setTransferNote('')
       } else {
-        toast.warning(`SMTP note: ${res.reason}. Check SMTP credentials / app password in .env.`)
+        setEmailStatus({ ok: false, message: res.reason })
+        toast.warning(`SMTP error: ${res.reason}`)
       }
     } catch (err) {
-      toast.error(describeError(err))
+      const msg = describeError(err)
+      setEmailStatus({ ok: false, message: msg })
+      toast.error(msg)
     } finally {
       setSendingEmail(false)
     }
+  }
+
+  const composeInGmailFallback = async () => {
+    if (!selected) return
+    await downloadSelected()
+    const to = encodeURIComponent(transferEmail.trim())
+    const su = encodeURIComponent(`AYUSETHU Health Record: ${selected.title}`)
+    const body = encodeURIComponent(
+      `Hello,\n\nSharing my decrypted health record "${selected.title}" from AYUSETHU.\n` +
+        (transferNote.trim() ? `Note: ${transferNote.trim()}\n` : '') +
+        `\n(The decrypted file "${selected.title}" was just downloaded to your device — please attach it before sending.)`,
+    )
+    window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${body}`, '_blank', 'noopener,noreferrer')
   }
 
   const deleteSelected = async () => {
@@ -582,9 +602,26 @@ export function HealthBridgePage() {
                           placeholder="Optional note for recipient…"
                           className="h-8 text-xs"
                         />
-                        <Button type="submit" size="sm" variant="outline" className="w-full" loading={sendingEmail}>
-                          <Send /> Send Decrypted File by Email
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="submit" size="sm" variant="outline" className="flex-1" loading={sendingEmail}>
+                            <Send /> Send via SMTP
+                          </Button>
+                          <Button type="button" size="sm" variant="secondary" className="flex-1" onClick={composeInGmailFallback}>
+                            <Mail /> Download & Compose Gmail
+                          </Button>
+                        </div>
+                        {emailStatus && (
+                          <div
+                            role="status"
+                            className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
+                              emailStatus.ok
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                : 'border-danger/40 bg-danger/10 text-danger'
+                            }`}
+                          >
+                            {emailStatus.message}
+                          </div>
+                        )}
                       </form>
                     )}
 
