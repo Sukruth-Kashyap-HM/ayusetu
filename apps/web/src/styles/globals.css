@@ -338,3 +338,13 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Keep Clerk Core 3 auth cards cleanly fluid inside mobile & desktop auth panels */
+.cl-rootBox,
+.cl-cardBox,
+.cl-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}

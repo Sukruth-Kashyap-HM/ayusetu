@@ -4,7 +4,7 @@ import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { AnimatePresence, motion } from 'motion/react'
-import { SignIn, SignUp, useUser } from '@clerk/clerk-react'
+import { SignIn, SignUp, useUser } from '@clerk/react'
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, FlaskConical, KeyRound, Lock, Mail, ShieldAlert, Sparkles, UserRound } from 'lucide-react'
 import { AuthShell } from './AuthShell'
 import { Button } from '@/components/ui/button'
@@ -77,7 +77,7 @@ class ClerkBoundary extends React.Component<{ children: React.ReactNode }, { has
 }
 
 function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
-  const { isSignedIn, user: clerkUser } = useUser()
+  const { isLoaded, isSignedIn, user: clerkUser } = useUser()
   const setUser = useSessionStore((s) => s.setUser)
   const navigate = useNavigate()
   const [exchanging, setExchanging] = React.useState(false)
@@ -85,7 +85,7 @@ function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
   const syncedRef = React.useRef<string | null>(null)
 
   React.useEffect(() => {
-    if (!isSignedIn || !clerkUser?.id || syncedRef.current === clerkUser.id) return
+    if (!isLoaded || !isSignedIn || !clerkUser?.id || syncedRef.current === clerkUser.id) return
     syncedRef.current = clerkUser.id
     setExchanging(true)
     setErrMsg(null)
@@ -99,10 +99,18 @@ function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
         setErrMsg(describeError(err))
       })
       .finally(() => setExchanging(false))
-  }, [isSignedIn, clerkUser, setUser, navigate])
+  }, [isLoaded, isSignedIn, clerkUser, setUser, navigate])
+
+  const clerkAppearance = {
+    elements: {
+      rootBox: 'w-full max-w-full',
+      cardBox: 'w-full max-w-full shadow-none',
+      card: 'w-full max-w-full px-4 py-5',
+    },
+  }
 
   return (
-    <div className="space-y-3">
+    <div className="w-full space-y-3 overflow-x-hidden">
       {errMsg && (
         <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-red-200">
           {errMsg}
@@ -113,9 +121,9 @@ function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
           Verifying Clerk Google / Email OTP session with AYUSETHU database…
         </div>
       ) : isSignup ? (
-        <SignUp routing="hash" />
+        <SignUp routing="hash" appearance={clerkAppearance} />
       ) : (
-        <SignIn routing="hash" />
+        <SignIn routing="hash" appearance={clerkAppearance} />
       )}
     </div>
   )
