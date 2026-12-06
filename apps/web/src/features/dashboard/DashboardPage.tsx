@@ -174,7 +174,7 @@ export function DashboardPage() {
       <section ref={heroRef} className="glacier-atmosphere relative overflow-hidden rounded-[2rem] border border-border px-6 py-9 md:px-12 md:py-12">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="eyebrow">AYUSETHU Personal Health Home</p>
+            <p className="eyebrow">{t('dash.homeEyebrow')}</p>
             <p className="mt-1 text-sm font-medium text-muted-foreground">
               {t(greetingKey())}, <span className="font-semibold text-foreground">{user?.displayName}</span>
             </p>
@@ -182,7 +182,7 @@ export function DashboardPage() {
           <div className="flex items-center gap-2">
             {isDemo && <SourceBadge source="demo" />}
             <Button size="sm" variant="secondary" onClick={startCameraPair}>
-              <QrCode /> Send Photo from Phone
+              <QrCode /> {t('hero.ctaPhonePhoto')}
             </Button>
           </div>
         </div>
@@ -206,13 +206,13 @@ export function DashboardPage() {
 
         <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
           <Button size="lg" asChild>
-            <Link to="/app/woundlens"><Camera /> Check a Wound</Link>
+            <Link to="/app/woundlens"><Camera /> {t('hero.ctaWound')}</Link>
           </Button>
           <Button size="lg" variant="secondary" asChild>
-            <Link to="/app/radiology"><ScanLine /> Check Chest X-Ray</Link>
+            <Link to="/app/radiology"><ScanLine /> {t('hero.ctaCxr')}</Link>
           </Button>
           <Button size="lg" variant="outline" asChild>
-            <Link to="/app/healthbridge"><FolderHeart /> My Health Records</Link>
+            <Link to="/app/healthbridge"><FolderHeart /> {t('nav.healthbridge')}</Link>
           </Button>
         </div>
       </section>
@@ -221,18 +221,18 @@ export function DashboardPage() {
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="eyebrow">Simple Health Tools</p>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">Health Scans & Simple Helper</h2>
+            <p className="eyebrow">{t('dash.toolsEyebrow')}</p>
+            <h2 className="font-display text-2xl font-semibold tracking-tight">{t('dash.toolsTitle')}</h2>
           </div>
           <AIDisclaimer compact />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { to: '/app/woundlens', title: 'Wound Check', desc: 'Take or upload a wound photo for real U-Net check', icon: Camera },
-            { to: '/app/radiology', title: 'Chest X-Ray AI', desc: 'Real DenseNet X-ray heatmap + simple explanation', icon: ScanLine },
-            { to: '/app/viewer', title: 'Scan Viewer', desc: 'Zoom, brightness & measure DICOM or scan files', icon: MonitorDot },
-            { to: '/app/assistant', title: 'Health Helper', desc: 'Ask health questions in simple everyday language', icon: Bot },
+            { to: '/app/woundlens', title: t('nav.woundlens'), desc: 'Take or upload a wound photo for real U-Net check', icon: Camera },
+            { to: '/app/radiology', title: t('nav.radiology'), desc: 'Real DenseNet X-ray heatmap + simple explanation', icon: ScanLine },
+            { to: '/app/viewer', title: t('nav.viewer'), desc: 'Zoom, brightness & measure DICOM or scan files', icon: MonitorDot },
+            { to: '/app/assistant', title: t('nav.assistant'), desc: 'Ask health questions in simple everyday language', icon: Bot },
           ].map((item) => {
             const Icon = item.icon
             return (
@@ -252,17 +252,17 @@ export function DashboardPage() {
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="eyebrow">Daily Checkups</p>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">My Saved Health Readings</h2>
+            <p className="eyebrow">{t('dash.readingsEyebrow')}</p>
+            <h2 className="font-display text-2xl font-semibold tracking-tight">{t('dash.readingsTitle')}</h2>
           </div>
           <Button size="sm" onClick={() => setMeasOpen(true)}>
-            <Plus /> Add Reading
+            <Plus /> {t('dash.addReading')}
           </Button>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
           <Panel>
-            <PanelHeader icon={<Activity />} title="Blood Pressure" />
+            <PanelHeader icon={<Activity />} title={t('dash.bp')} />
             <PanelBody>
               {measurements.isLoading ? (
                 <Skeleton className="h-14 w-full" />
@@ -280,7 +280,7 @@ export function DashboardPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader icon={<Activity />} title="Blood Sugar (Glucose)" />
+            <PanelHeader icon={<Activity />} title={t('dash.sugar')} />
             <PanelBody>
               {measurements.isLoading ? (
                 <Skeleton className="h-14 w-full" />
@@ -298,7 +298,7 @@ export function DashboardPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader icon={<Activity />} title="Pulse / History" />
+            <PanelHeader icon={<Activity />} title={t('dash.pulse')} />
             <PanelBody>
               {measurements.isLoading ? (
                 <Skeleton className="h-14 w-full" />
@@ -322,7 +322,7 @@ export function DashboardPage() {
         <Panel>
           <PanelHeader
             icon={<FolderHeart />}
-            title="My Saved Health Records"
+            title={t('dash.recordsTitle')}
             action={
               <Button size="sm" variant="outline" onClick={generateSampleReport}>
                 <FileDown /> PDF Summary
@@ -332,9 +332,9 @@ export function DashboardPage() {
           <PanelBody className="space-y-2.5">
             {(records.data?.data ?? []).length === 0 ? (
               <EmptyState
-                title="No reports saved yet"
-                description="Store prescriptions, lab slips, and X-ray reports safely in one place."
-                action={<Button size="sm" asChild><Link to="/app/healthbridge">Open My Health Records</Link></Button>}
+                title={t('dash.noReportsTitle')}
+                description={t('dash.noReportsDesc')}
+                action={<Button size="sm" asChild><Link to="/app/healthbridge">{t('dash.openRecords')}</Link></Button>}
               />
             ) : (
               (records.data?.data ?? []).slice(0, 4).map((r) => (
@@ -349,7 +349,7 @@ export function DashboardPage() {
             )}
             <div className="pt-1 text-right">
               <Button variant="link" size="sm" asChild>
-                <Link to="/app/healthbridge">Open My Health Records <ArrowRight /></Link>
+                <Link to="/app/healthbridge">{t('dash.openRecords')} <ArrowRight /></Link>
               </Button>
             </div>
           </PanelBody>
@@ -357,41 +357,41 @@ export function DashboardPage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Panel>
-            <PanelHeader icon={<Stethoscope />} title="Doctors & Hospitals" />
+            <PanelHeader icon={<Stethoscope />} title={t('nav.specialists')} />
             <PanelBody className="space-y-2 text-xs">
               <p className="text-muted-foreground">Find verified public hospitals (AIIMS, NIMHANS, eSanjeevani) and {(specialists.data?.data ?? []).length} verified specialist(s).</p>
               <Button size="sm" variant="secondary" asChild>
-                <Link to="/app/specialists">Browse Directory</Link>
+                <Link to="/app/specialists">{t('dash.browseDirectory')}</Link>
               </Button>
             </PanelBody>
           </Panel>
 
           <Panel>
-            <PanelHeader icon={<Landmark />} title="Govt. Health Schemes" />
+            <PanelHeader icon={<Landmark />} title={t('nav.schemebridge')} />
             <PanelBody className="space-y-2 text-xs">
               <p className="text-muted-foreground">{(schemes.data?.data ?? []).length} verified government health benefit portals indexed.</p>
               <Button size="sm" variant="outline" asChild>
-                <Link to="/app/schemebridge">View Govt. Schemes</Link>
+                <Link to="/app/schemebridge">{t('dash.viewSchemes')}</Link>
               </Button>
             </PanelBody>
           </Panel>
 
           <Panel>
-            <PanelHeader icon={<CalendarClock />} title="Appointments" />
+            <PanelHeader icon={<CalendarClock />} title={t('nav.appointments')} />
             <PanelBody className="space-y-2 text-xs">
               <p className="text-muted-foreground">{(appointments.data?.data ?? []).length} appointment request(s) tracked.</p>
               <Button size="sm" variant="outline" asChild>
-                <Link to="/app/appointments">Manage Visits</Link>
+                <Link to="/app/appointments">{t('dash.manageVisits')}</Link>
               </Button>
             </PanelBody>
           </Panel>
 
           <Panel>
-            <PanelHeader icon={<ShieldCheck />} title="Alerts & Privacy" />
+            <PanelHeader icon={<ShieldCheck />} title={t('dash.securityPrivacy')} />
             <PanelBody className="space-y-2 text-xs">
               <p className="text-muted-foreground">{(notifications.data?.data ?? []).filter((n) => !n.read).length} unread alert(s).</p>
               <Button size="sm" variant="outline" asChild>
-                <Link to="/app/privacy">Security & Privacy</Link>
+                <Link to="/app/privacy">{t('nav.privacy')}</Link>
               </Button>
             </PanelBody>
           </Panel>

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.cache import app_cache
 from app.core.config import get_settings
 from app.db.session import get_db
 
@@ -63,8 +64,15 @@ def ready(db: Session = Depends(get_db)):
         "hf_token_configured": bool(settings.HF_TOKEN),
         "groq_configured": settings.groq_configured,
         "gemini_configured": settings.gemini_configured,
+        "clerk_configured": bool(settings.CLERK_SECRET_KEY),
         "turn_configured": bool(settings.effective_turn_urls),
+        "cache": app_cache.stats(),
     }
+
+
+@router.get("/api/v1/system/cache-stats")
+def cache_stats():
+    return app_cache.stats()
 
 
 @router.get("/api/v1/system/network-info")

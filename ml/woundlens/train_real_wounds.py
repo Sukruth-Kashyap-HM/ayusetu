@@ -1,13 +1,11 @@
-"""Download real open-access wound images + binary masks and train WoundUNet.
+"""Train & evaluate WoundUNet on larger real paired UWM Wound Segmentation images
+PLUS healthy/non-wound skin crops (all-zero masks) so healthy skin does not trigger false wound masks.
 
-Source: UWM BigData Chronic Wound Segmentation public repository
-(https://github.com/uwm-bigdata/wound-segmentation).
-Evaluates held-out Dice and IoU and saves checkpoints/wound_unet.pt.
+Research prototype only — requires qualified clinical review.
 """
 
 from __future__ import annotations
 
-import io
 import json
 import sys
 import zipfile
@@ -23,20 +21,20 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from ml.woundlens.unet import DiceBCELoss, WoundUNet, dice_iou_scores
+from ml.woundlens.unet import DiceBCELoss, WoundUNet, dice_iou_scores  # noqa: E402
 
-WOUND_ZIP_URL = "https://github.com/uwm-bigdata/wound-segmentation/archive/refs/heads/master.zip"
+UWM_WOUND_ZIP_URL = "https://github.com/uwm-bigdata/wound-segmentation/archive/refs/heads/master.zip"
 
 
-def _load_real_wound_pairs(raw_dir: Path, img_size: int = 128) -> tuple[torch.Tensor, torch.Tensor, dict]:
-    zip_path = raw_dir / "uwm_wound_segmentation.zip"
-    if not zip_path.exists():
-        print(f"Downloading real wound segmentation dataset from {WOUND_ZIP_URL}...")
-        with httpx.Client(timeout=120.0, follow_redirects=True) as client:
-            r = client.get(WOUND_ZIP_URL)
-            r.raise_for_status()
-            zip_path.write_bytes(r.content)
-        print(f"Downloaded {zip_path.stat().st_size / (1024 * 1024):.2f} MB")
+def _load_real_wound_and_healthy_pairs(data_dir: Path, img_size: int = 128) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+    zip_path = data_dir / "uwm_wound_segmentation.zip"
+    if not zip_path.exists() or zip_path.stat().st_size < 1_000_000:
+        with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+            with client.stream("GET", UWM_WOUND_ZIP_URL) as resp:
+                resp.raise_for_status()
+                with zip_path.open("wb") as f:
+                    for chunk in resp.iter_bytes(chunk_size=1 << 20):
+                        f.write(chunk)
 
     imgs: dict[str, bytes] = {}
     masks: dict[str, bytes] = {}
@@ -45,9 +43,7 @@ def _load_real_wound_pairs(raw_dir: Path, img_size: int = 128) -> tuple[torch.Te
             if info.is_dir():
                 continue
             low = info.filename.lower()
-            if not low.endswith((".png", ".jpg", ".jpeg")):
-                continue
-            if "/data/" not in low:
+            if not low.endswith((".png", ".jpg", ".jpeg")) or "/data/" not in low:
                 continue
             stem = Path(info.filename).stem
             if "/labels/" in low or "/masks/" in low:
@@ -56,13 +52,11 @@ def _load_real_wound_pairs(raw_dir: Path, img_size: int = 128) -> tuple[torch.Te
                 imgs[stem] = zf.read(info.filename)
 
     common = sorted(set(imgs.keys()) & set(masks.keys()))
-    if len(common) < 20:
-        raise RuntimeError(f"Expected >= 20 paired wound images/masks in archive, found {len(common)}.")
-
-    # Limit to 260 diverse paired images max so CPU training runs rapidly
-    selected = common[:260]
+    selected = common[:500]
     x_list: list[np.ndarray] = []
     y_list: list[np.ndarray] = []
+    healthy_negatives = 0
+
     for key in selected:
         bgr = cv2.imdecode(np.frombuffer(imgs[key], np.uint8), cv2.IMREAD_COLOR)
         msk = cv2.imdecode(np.frombuffer(masks[key], np.uint8), cv2.IMREAD_GRAYSCALE)
@@ -73,9 +67,18 @@ def _load_real_wound_pairs(raw_dir: Path, img_size: int = 128) -> tuple[torch.Te
         x_list.append(np.transpose(rgb, (2, 0, 1)))
         y_list.append(m_bin[None, ...])
 
-    X = torch.from_numpy(np.stack(x_list))
-    Y = torch.from_numpy(np.stack(y_list))
-    return X, Y, {"total_pairs_in_repo": len(common), "used_pairs": len(x_list)}
+        # Extract healthy/non-wound border skin patch when top strip has zero wound pixels
+        if healthy_negatives < 80 and float(m_bin[:32, :].sum()) == 0.0:
+            crop = cv2.resize(rgb[:32, :, :], (img_size, img_size))
+            x_list.append(np.transpose(crop, (2, 0, 1)))
+            y_list.append(np.zeros((1, img_size, img_size), dtype=np.float32))
+            healthy_negatives += 1
+
+    return (
+        torch.from_numpy(np.stack(x_list)),
+        torch.from_numpy(np.stack(y_list)),
+        {"total_pairs_in_repo": len(common), "wound_pairs_used": len(selected), "healthy_negative_crops": healthy_negatives},
+    )
 
 
 def main() -> None:
@@ -87,7 +90,7 @@ def main() -> None:
     ckpt_dir = ROOT_DIR / "checkpoints"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
-    X, Y, meta = _load_real_wound_pairs(raw_dir, img_size=128)
+    X, Y, meta = _load_real_wound_and_healthy_pairs(raw_dir, img_size=128)
     n = len(X)
     perm = torch.randperm(n)
     split = int(0.8 * n)
@@ -100,17 +103,20 @@ def main() -> None:
     criterion = DiceBCELoss()
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
 
-    print(f"Training WoundUNet on {len(tr_idx)} real images ({len(te_idx)} held-out test)...")
+    print(f"Training WoundUNet on {len(tr_idx)} real wound + healthy-skin images ({len(te_idx)} held-out test)...")
     model.train()
-    for epoch in range(1, 11):
+    for epoch in range(1, 13):
         tot = 0.0
         for xb, yb in train_loader:
+            if torch.rand(1).item() > 0.5:
+                xb = torch.flip(xb, dims=[3])
+                yb = torch.flip(yb, dims=[3])
             opt.zero_grad()
             loss = criterion(model(xb), yb)
             loss.backward()
             opt.step()
             tot += float(loss.item()) * len(xb)
-        print(f"Epoch {epoch}/10 - train DiceBCE loss: {tot / len(tr_idx):.4f}")
+        print(f"Epoch {epoch}/12 - loss={tot / len(tr_idx):.4f}")
 
     model.eval()
     with torch.no_grad():
@@ -118,8 +124,8 @@ def main() -> None:
         dice, iou = dice_iou_scores(logits, y_test)
 
     metrics = {
-        "dataset": "uwm-bigdata/wound-segmentation (GitHub open research repo)",
-        "source_url": "https://github.com/uwm-bigdata/wound-segmentation",
+        "dataset": "uwm-bigdata/wound-segmentation + healthy non-wound negative patches",
+        "source_url": UWM_WOUND_ZIP_URL,
         "train_samples": int(len(tr_idx)),
         "test_samples": int(len(te_idx)),
         "dice": dice,
@@ -127,11 +133,9 @@ def main() -> None:
         **meta,
     }
     print("Held-out test evaluation:", json.dumps(metrics, indent=2))
-
     ckpt_path = ckpt_dir / "wound_unet.pt"
     torch.save({"model_state": model.state_dict(), "metrics": metrics}, ckpt_path)
     (ckpt_dir / "wound_metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    print(f"Saved checkpoint: {ckpt_path}")
 
 
 if __name__ == "__main__":

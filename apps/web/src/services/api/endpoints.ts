@@ -46,6 +46,17 @@ export interface PersistentHealthFact {
   updatedAt: string
 }
 
+export interface GrievanceDraft {
+  id: string
+  grievanceType: string
+  category: string
+  description: string
+  location: string
+  officialReference: string
+  status: string
+  createdAt: string
+}
+
 export interface SpecialistItem {
   id: string
   displayName: string
@@ -136,6 +147,8 @@ export const api = {
       apiRequest<{ verified: boolean; remainingBackupCodes: number }>('/api/v1/auth/mfa/backup-codes/verify', { method: 'POST', body: { code } }),
     mfaDisable: (password: string) =>
       apiRequest<{ mfaEnrolled: boolean; user: SessionUser }>('/api/v1/auth/mfa/totp', { method: 'DELETE', body: { password } }),
+    clerkExchange: (body: { clerk_user_id: string; full_name?: string }) =>
+      apiRequest<{ accessToken: string; expiresAt: string; user: SessionUser }>('/api/v1/auth/clerk-exchange', { method: 'POST', body }),
   },
   health: {
     listMeasurements: (o?: Sig) => apiRequest<HealthMeasurement[]>('/api/v1/measurements', o),
@@ -304,7 +317,7 @@ export const api = {
     },
   },
   assistant: {
-    chat: (body: { session_id?: string; message: string; document_ids: string[]; ai_consent_confirmed: boolean; prefer_provider?: 'groq' | 'gemini' }, o?: Sig) =>
+    chat: (body: { session_id?: string; message: string; document_ids: string[]; ai_consent_confirmed: boolean; prefer_provider?: 'groq' | 'gemini'; language?: 'en' | 'hi' | 'kn' }, o?: Sig) =>
       apiRequest<{
         sessionId: string
         reply: string
@@ -327,6 +340,8 @@ export const api = {
       apiRequest<MedicalRecord>(`/api/v1/records/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
     delete: (id: string) => apiRequest<{ deleted: boolean }>(`/api/v1/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     downloadBlob: (id: string) => apiDownloadBlob(`/api/v1/records/${encodeURIComponent(id)}/download`),
+    emailTransfer: (id: string, body: { recipient_email: string; note?: string }) =>
+      apiRequest<{ sent: boolean; reason: string; recipient: string; filename: string }>(`/api/v1/records/${encodeURIComponent(id)}/email-transfer`, { method: 'POST', body }),
   },
   shares: {
     list: (o?: Sig) => apiRequest<ShareGrant[]>('/api/v1/shares', o),
@@ -385,6 +400,11 @@ export const api = {
   notifications: {
     markRead: (id: string) => apiRequest<{ ok: boolean }>(`/api/v1/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
     markAllRead: () => apiRequest<{ ok: boolean }>('/api/v1/notifications/read-all', { method: 'POST' }),
+  },
+  grievances: {
+    list: (o?: Sig) => apiRequest<GrievanceDraft[]>('/api/v1/grievances', o),
+    create: (body: { grievance_type: string; category: string; description: string; location?: string; official_reference?: string }) =>
+      apiRequest<GrievanceDraft>('/api/v1/grievances', { method: 'POST', body }),
   },
   privacy: {
     exportData: () => apiRequest<Record<string, unknown>>('/api/v1/privacy/export'),

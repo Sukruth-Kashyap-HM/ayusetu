@@ -26,13 +26,14 @@ import { describeError } from '@/services/api/client'
 import { getApiBaseUrl, getWsBaseUrl, setApiBaseUrlOverride } from '@/lib/env'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore, type Locale, type ThemePref } from '@/stores/ui'
-import { LOCALE_LABELS } from '@/lib/i18n'
+import { LOCALE_LABELS, useT } from '@/lib/i18n'
 import { clearOfflineQueue } from '@/services/offline/queue'
 import { formatDateTime } from '@/lib/utils'
 import type { Role } from '@/types/domain'
 import { toast } from 'sonner'
 
 export function AppointmentsPage() {
+  const t = useT()
   const qc = useQueryClient()
   const isDemo = useSessionStore((s) => s.isDemo)
   const appts = useAppointments()
@@ -63,14 +64,14 @@ export function AppointmentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Personal Schedule"
-        title="Appointments & Follow-up Reminders"
+        eyebrow={t('personal.appointmentsEyebrow')}
+        title={t('personal.appointmentsTitle')}
         badge={<SourceBadge source={appts.data?.source ?? followups.data?.source} />}
       />
 
       <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
         <div className="space-y-4">
-          <h2 className="font-display text-lg font-semibold">Appointments</h2>
+          <h2 className="font-display text-lg font-semibold">{t('nav.appointments')}</h2>
           {(appts.data?.data ?? []).length === 0 ? (
             <EmptyState title="No appointments requested yet" description="Submit a consultation request using the form or browse verified specialists first." />
           ) : (
@@ -165,6 +166,7 @@ export function AppointmentsPage() {
 }
 
 export function GoalsPage() {
+  const t = useT()
   const qc = useQueryClient()
   const isDemo = useSessionStore((s) => s.isDemo)
   const goals = useGoals()
@@ -207,10 +209,10 @@ export function GoalsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Daily Continuity" title="Health Goals & Medication Records" badge={<SourceBadge source={goals.data?.source} />} />
+      <PageHeader eyebrow={t('personal.goalsEyebrow')} title={t('personal.goalsTitle')} badge={<SourceBadge source={goals.data?.source} />} />
       <div className="grid gap-5 md:grid-cols-2">
         <Panel>
-          <PanelHeader icon={<Target />} title="Daily Goals" />
+          <PanelHeader icon={<Target />} title={t('personal.dailyGoals')} />
           <PanelBody className="space-y-4 text-xs">
             {(goals.data?.data ?? []).length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-4 text-center text-muted-foreground">No health goals added yet.</p>
@@ -263,7 +265,7 @@ export function GoalsPage() {
         </Panel>
 
         <Panel>
-          <PanelHeader icon={<Pill />} title="Medications & Reminders" />
+          <PanelHeader icon={<Pill />} title={t('personal.medsReminders')} />
           <PanelBody className="space-y-4 text-xs">
             {(meds.data?.data ?? []).length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-4 text-center text-muted-foreground">No medication reminders saved. Never alter doses without consulting your doctor.</p>
@@ -306,6 +308,7 @@ export function GoalsPage() {
 }
 
 export function NotificationsPage() {
+  const t = useT()
   const qc = useQueryClient()
   const isDemo = useSessionStore((s) => s.isDemo)
   const notifs = useNotifications()
@@ -326,12 +329,12 @@ export function NotificationsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Inbox"
-        title="Notifications"
+        eyebrow={t('personal.notificationsEyebrow')}
+        title={t('personal.notificationsTitle')}
         badge={<SourceBadge source={notifs.data?.source} />}
         actions={
           <Button size="sm" variant="outline" onClick={markAll}>
-            <CheckCircle2 /> Mark all read
+            <CheckCircle2 /> {t('personal.markAllRead')}
           </Button>
         }
       />
@@ -379,6 +382,7 @@ export function NotificationsPage() {
 }
 
 export function ProfilePage() {
+  const t = useT()
   const user = useSessionStore((s) => s.user)
   const setUser = useSessionStore((s) => s.setUser)
   const isDemo = useSessionStore((s) => s.isDemo)
@@ -406,7 +410,7 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Identity" title="User Profile" badge={isDemo ? <SourceBadge source="demo" /> : undefined} />
+      <PageHeader eyebrow={t('personal.profileEyebrow')} title={t('personal.profileTitle')} badge={isDemo ? <SourceBadge source="demo" /> : undefined} />
       <Panel className="max-w-xl">
         <PanelHeader icon={<UserRound />} title={user?.displayName ?? 'User'} description={user?.email} />
         <PanelBody className="space-y-4 text-xs">
@@ -444,6 +448,7 @@ export function ProfilePage() {
 }
 
 export function SettingsPage() {
+  const t = useT()
   const theme = useUiStore((s) => s.theme)
   const setTheme = useUiStore((s) => s.setTheme)
   const locale = useUiStore((s) => s.locale)
@@ -471,7 +476,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Preferences" title="Application Settings & LAN Connectivity" />
+      <PageHeader eyebrow={t('personal.settingsEyebrow')} title={t('personal.settingsTitle')} />
       <div className="grid gap-5 md:grid-cols-2">
         <Panel>
           <PanelHeader icon={<Palette />} title="Appearance & Navigation" />

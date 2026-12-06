@@ -34,7 +34,7 @@ export function AssistantPage() {
   const facts = factsQuery.data?.data ?? []
 
   const [selectedDocIds, setSelectedDocIds] = React.useState<string[]>([])
-  const [aiConsent, setAiConsent] = React.useState(false)
+  const [aiConsent, setAiConsent] = React.useState(true)
   const [prompt, setPrompt] = React.useState('')
   const [messages, setMessages] = React.useState<ChatMessage[]>([])
   const [sessionId, setSessionId] = React.useState<string | undefined>(undefined)
@@ -111,7 +111,7 @@ export function AssistantPage() {
         return
       }
       const res = await api.assistant.chat(
-        { session_id: sessionId, message: text, document_ids: selectedDocIds, ai_consent_confirmed: true },
+        { session_id: sessionId, message: text, document_ids: selectedDocIds, ai_consent_confirmed: true, language: locale },
         { signal: ctrl.signal },
       )
       setSessionId(res.sessionId)

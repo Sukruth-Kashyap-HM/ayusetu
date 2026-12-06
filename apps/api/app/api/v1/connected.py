@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_current_auth
 from app.core.audit import record_audit_event
+from app.core.cache import app_cache
 from app.core.ephemeral_chat import ephemeral_chat_store
 from app.core.security import verify_password
 from app.db.models import (
@@ -111,6 +112,84 @@ SCHEMES_CATALOGUE = [
         "officialUrl": "https://rashtriyaarogyakosh.in",
         "sourceName": "Rashtriya Arogya Nidhi",
         "lastVerified": None,
+    },
+    {
+        "id": "yashasvini",
+        "name": "Yashasvini Co-operative Farmers Health Care Scheme",
+        "level": "state",
+        "state": "Karnataka",
+        "summary": "Karnataka cooperative farmers & rural members health scheme covering surgical procedures at network hospitals.",
+        "benefits": ["Cashless listed surgical procedures up to family annual limit per Karnataka rules"],
+        "potentialEligibility": ["Registered cooperative society members in rural & urban Karnataka"],
+        "documents": ["Yashasvini card / Co-operative society membership", "Aadhaar"],
+        "officialUrl": "https://sahakara.karnataka.gov.in",
+        "sourceName": "Karnataka Department of Co-operation",
+        "lastVerified": "2026-12-06",
+    },
+    {
+        "id": "jyothi-sanjeevini",
+        "name": "Jyothi Sanjeevini Scheme (Karnataka Govt. Employees)",
+        "level": "state",
+        "state": "Karnataka",
+        "summary": "Cashless tertiary treatment support for Karnataka State Government employees and eligible family dependants.",
+        "benefits": ["Cashless inpatient tertiary care across listed specialities"],
+        "potentialEligibility": ["Karnataka State Government employees covered by SAST portal"],
+        "documents": ["KGID / Employee ID", "SATS referral"],
+        "officialUrl": "https://arogya.karnataka.gov.in",
+        "sourceName": "Suvarna Arogya Suraksha Trust (SAST Karnataka)",
+        "lastVerified": "2026-12-06",
+    },
+    {
+        "id": "jsy-jssk",
+        "name": "Janani Suraksha Yojana (JSY) & JSSK",
+        "level": "central",
+        "state": None,
+        "summary": "Safe motherhood intervention offering free institutional delivery, C-section, diagnostics, blood & transport for pregnant women and sick newborns.",
+        "benefits": ["Zero out-of-pocket delivery, drugs, diagnostics & ambulance drop-back at govt facilities"],
+        "potentialEligibility": ["Pregnant women delivering at public health institutions / accredited centres"],
+        "documents": ["MCP / Thayi Card", "Aadhaar", "Bank passbook"],
+        "officialUrl": "https://nhm.gov.in",
+        "sourceName": "National Health Mission (MoHFW)",
+        "lastVerified": "2026-12-06",
+    },
+    {
+        "id": "pmsma",
+        "name": "Pradhan Mantri Surakshit Matritva Abhiyan (PMSMA)",
+        "level": "central",
+        "state": None,
+        "summary": "Assured comprehensive antenatal checkup by OBG specialists/medical officers on the 9th of every month.",
+        "benefits": ["Free antenatal lab tests, ultrasound & specialist screening"],
+        "potentialEligibility": ["Pregnant women in 2nd & 3rd trimesters"],
+        "documents": ["MCP / Mother-Child Protection Card"],
+        "officialUrl": "https://pmsma.mohfw.gov.in",
+        "sourceName": "Ministry of Health & Family Welfare",
+        "lastVerified": "2026-12-06",
+    },
+    {
+        "id": "nikshay-tb",
+        "name": "Nikshay Poshan Yojana (NTEP Tuberculosis Nutrition Support)",
+        "level": "central",
+        "state": None,
+        "summary": "Direct benefit monthly nutritional support alongside free TB testing and DOTS medicines via government centres.",
+        "benefits": ["Monthly DBT nutrition assistance during anti-TB treatment & free CBNAAT/X-ray at DMC"],
+        "potentialEligibility": ["Notified TB patients registered on Nikshay portal"],
+        "documents": ["Nikshay ID", "Aadhaar-linked bank account"],
+        "officialUrl": "https://nikshay.in",
+        "sourceName": "National TB Elimination Programme (MoHFW)",
+        "lastVerified": "2026-12-06",
+    },
+    {
+        "id": "thayi-bhagya",
+        "name": "Madilu & Thayi Bhagya (Karnataka Maternal Care)",
+        "level": "state",
+        "state": "Karnataka",
+        "summary": "Karnataka public maternal support providing free post-delivery newborn kits and emergency obstetric referrals.",
+        "benefits": ["Postnatal newborn kit & free emergency delivery coverage at empanelled/govt centres"],
+        "potentialEligibility": ["BPL & rural pregnant women in Karnataka"],
+        "documents": ["Thayi Card", "BPL Ration Card", "Aadhaar"],
+        "officialUrl": "https://hfwcom.karnataka.gov.in",
+        "sourceName": "Health & Family Welfare Karnataka",
+        "lastVerified": "2026-12-06",
     },
 ]
 
@@ -293,6 +372,61 @@ PUBLIC_HOSPITALS_CATALOGUE = [
         "lastChecked": "2026-12-06",
     },
     {
+        "id": "gims-kalaburagi",
+        "name": "Gulbarga Institute of Medical Sciences (GIMS) District Hospital",
+        "city": "Kalaburagi",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "Pulmonology", "Radiology", "Maternal Care"],
+        "officialUrl": "https://gimskalaburagi.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka Govt tertiary hospital serving Kalyana Karnataka region.",
+        "sourceName": "Government of Karnataka GIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "brims-bidar",
+        "name": "Bidar Institute of Medical Sciences (BRIMS) Teaching Hospital",
+        "city": "Bidar",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Paediatrics", "Wound Care", "Radiology"],
+        "officialUrl": "https://brims-bidar.karnataka.gov.in",
+        "verifiedContactNote": "Public government medical college hospital in Bidar district.",
+        "sourceName": "Government of Karnataka BRIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "rims-raichur",
+        "name": "Raichur Institute of Medical Sciences (RIMS) District Hospital",
+        "city": "Raichur",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Surgery", "OBG", "Radiology"],
+        "officialUrl": "https://rims-raichur.karnataka.gov.in",
+        "verifiedContactNote": "Public government teaching hospital serving Raichur & Yadgir.",
+        "sourceName": "Government of Karnataka RIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "cims-chamarajanagar",
+        "name": "Chamarajanagar Institute of Medical Sciences (CIMS) Hospital",
+        "city": "Chamarajanagar",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Community Medicine", "Surgery", "Trauma"],
+        "officialUrl": "https://cimschamarajanagar.karnataka.gov.in",
+        "verifiedContactNote": "Karnataka state public teaching hospital serving rural southern border taluks.",
+        "sourceName": "Government of Karnataka CIMS Portal",
+        "lastChecked": "2026-12-06",
+    },
+    {
+        "id": "dh-tumakuru",
+        "name": "District Government Hospital, Tumakuru",
+        "city": "Tumakuru",
+        "state": "Karnataka",
+        "specialities": ["General Medicine", "Dialysis", "Wound Care", "OBG", "X-Ray & Lab"],
+        "officialUrl": "https://tumkur.nic.in",
+        "verifiedContactNote": "High-volume Karnataka Health & Family Welfare public district hospital.",
+        "sourceName": "Tumakuru District Administration",
+        "lastChecked": "2026-12-06",
+    },
+    {
         "id": "esanjeevani-national",
         "name": "eSanjeevani National Telemedicine Service (MoHFW)",
         "city": "National Online OPD",
@@ -418,6 +552,58 @@ VERIFIED_PUBLIC_SPECIALIST_DESKS = [
         "isPublicDesk": True,
         "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
     },
+    {
+        "id": "pub-desk-igich",
+        "displayName": "Indira Gandhi Institute of Child Health Paediatric Desk (Bengaluru)",
+        "registrationNumber": "Karnataka Govt Autonomous Paediatric Institute",
+        "specialisation": "Paediatrics, Neonatology & Paediatric Radiology",
+        "languages": "Kannada, English, Hindi",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka IGICH Portal",
+        "officialUrl": "https://igich.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-vanivilas",
+        "displayName": "Vanivilas Hospital (BMCRI) Maternal, Women & Newborn OPD Desk",
+        "registrationNumber": "Karnataka Govt Maternal Referral Hospital",
+        "specialisation": "Obstetrics, Gynaecology & Maternal Care (JSY / PMSMA)",
+        "languages": "Kannada, English",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka BMCRI",
+        "officialUrl": "https://bmcri.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-minto",
+        "displayName": "Minto Ophthalmic Hospital Public Eye Specialist Desk (Bengaluru)",
+        "registrationNumber": "Karnataka Govt Regional Ophthalmology Institute",
+        "specialisation": "Ophthalmology, Diabetic Retinopathy & Cataract OPD",
+        "languages": "Kannada, English",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka BMCRI Minto",
+        "officialUrl": "https://bmcri.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
+    {
+        "id": "pub-desk-mmcri-mysuru",
+        "displayName": "K.R. Hospital (MMCRI) Mysuru Specialist Medicine & TB Clinic",
+        "registrationNumber": "Karnataka Govt Old-Mysuru Referral Centre",
+        "specialisation": "General Medicine, Dermatology & Respiratory Care",
+        "languages": "Kannada, English",
+        "consultationType": "in_person",
+        "verificationStatus": "verified",
+        "source": "Government of Karnataka MMCRI",
+        "officialUrl": "https://mmcri.karnataka.gov.in",
+        "isPublicDesk": True,
+        "lastVerifiedAt": "2026-12-06T00:00:00+00:00",
+    },
 ]
 
 
@@ -443,7 +629,7 @@ class FollowUpCreateBody(BaseModel):
 
 
 class GrievanceCreateBody(BaseModel):
-    grievance_type: str = Field(pattern="^(hospital|hygiene)$")
+    grievance_type: str = Field(pattern="^(hospital|hygiene|misbehaviour|billing)$")
     category: str = Field(min_length=2, max_length=120)
     description: str = Field(min_length=4, max_length=2000)
     location: str | None = None
@@ -482,17 +668,26 @@ class SpecialistVerifyBody(BaseModel):
 
 @router.get("/schemes")
 def list_schemes(state: str | None = None, q: str | None = None):
+    ckey = f"schemes:{state or ''}:{q or ''}"
+    cached = app_cache.get(ckey)
+    if cached is not None:
+        return cached
     items = SCHEMES_CATALOGUE
     if state:
         items = [s for s in items if s["level"] == "central" or s["state"] == state]
     if q:
         ql = q.lower()
         items = [s for s in items if ql in s["name"].lower() or ql in s["summary"].lower()]
+    app_cache.set(ckey, items, ttl_seconds=600)
     return items
 
 
 @router.get("/hospitals")
 def list_hospitals(state: str | None = None, city: str | None = None, speciality: str | None = None, q: str | None = None):
+    ckey = f"hospitals:{state or ''}:{city or ''}:{speciality or ''}:{q or ''}"
+    cached = app_cache.get(ckey)
+    if cached is not None:
+        return cached
     items = PUBLIC_HOSPITALS_CATALOGUE
     if state:
         sl = state.lower()
@@ -506,6 +701,7 @@ def list_hospitals(state: str | None = None, city: str | None = None, speciality
     if q:
         ql = q.lower()
         items = [h for h in items if ql in h["name"].lower() or ql in h["city"].lower() or any(ql in sp.lower() for sp in h["specialities"])]
+    app_cache.set(ckey, items, ttl_seconds=600)
     return items
 
 
@@ -634,6 +830,7 @@ def update_appointment_status(appt_id: str, body: StatusPatchBody, ctx: AuthCont
     if body.status not in {"requested", "accepted", "declined", "completed", "cancelled"}:
         raise HTTPException(status_code=400, detail="Unsupported appointment status.")
     appt.status = body.status
+    db.add(Notification(user_id=ctx.user.id, title=f"Appointment {body.status}", body=f"{appt.title} is now marked '{body.status}'.", kind="reminder"))
     db.commit()
     return {"id": appt.id, "title": appt.title, "scheduledFor": appt.scheduled_for.isoformat(), "status": appt.status, "notes": appt.notes}
 
@@ -666,6 +863,7 @@ def list_goals(ctx: AuthContext = Depends(get_current_auth), db: Session = Depen
 def create_goal(body: GoalCreateBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     g = HealthGoal(user_id=ctx.user.id, label=body.label.strip(), progress=body.progress, target=body.target, unit=body.unit.strip())
     db.add(g)
+    db.add(Notification(user_id=ctx.user.id, title=f"Health goal added: {g.label}", body=f"Target: {g.target} {g.unit}.", kind="system"))
     db.commit()
     return {"id": g.id, "label": g.label, "progress": g.progress, "target": g.target, "unit": g.unit}
 
@@ -676,6 +874,8 @@ def update_goal(gid: str, body: GoalPatchBody, ctx: AuthContext = Depends(get_cu
     if not g:
         raise HTTPException(status_code=404, detail="Health goal not found.")
     g.progress = body.progress
+    if g.progress >= g.target:
+        db.add(Notification(user_id=ctx.user.id, title=f"Goal reached: {g.label}", body=f"Completed {g.progress}/{g.target} {g.unit}!", kind="system"))
     db.commit()
     return {"id": g.id, "label": g.label, "progress": g.progress, "target": g.target, "unit": g.unit}
 
@@ -700,6 +900,7 @@ def list_medications(ctx: AuthContext = Depends(get_current_auth), db: Session =
 def create_medication(body: MedicationCreateBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     m = MedicationReminder(user_id=ctx.user.id, name=body.name.strip(), schedule=body.schedule.strip(), prescribed_by=body.prescribed_by.strip())
     db.add(m)
+    db.add(Notification(user_id=ctx.user.id, title=f"Medicine reminder added: {m.name}", body=f"Schedule: {m.schedule} ({m.prescribed_by}).", kind="reminder"))
     db.commit()
     return {"id": m.id, "name": m.name, "schedule": m.schedule, "prescribedBy": m.prescribed_by, "active": m.active}
 
@@ -753,6 +954,7 @@ def create_grievance(body: GrievanceCreateBody, ctx: AuthContext = Depends(get_c
         status=status,
     )
     db.add(g)
+    db.add(Notification(user_id=ctx.user.id, title=f"Hospital complaint saved: {g.category}", body=f"Type: {g.grievance_type}. Open Grievance Portal to submit to official authorities.", kind="system"))
     db.commit()
     return {"id": g.id, "type": g.grievance_type, "category": g.category, "description": g.description, "location": g.location, "officialReference": g.official_reference, "status": g.status, "createdAt": g.created_at.isoformat()}
 

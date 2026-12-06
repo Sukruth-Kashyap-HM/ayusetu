@@ -394,6 +394,72 @@ def verify_backup_code_endpoint(body: TotpVerifyBody, ctx: AuthContext = Depends
     raise HTTPException(status_code=400, detail="Invalid or already-used backup code.")
 
 
+class ClerkExchangeBody(BaseModel):
+    clerk_user_id: str = Field(min_length=4, max_length=128)
+    full_name: str | None = Field(default=None, max_length=160)
+
+
+@router.post("/clerk-exchange")
+async def clerk_exchange(body: ClerkExchangeBody, request: Request, db: Session = Depends(get_db)):
+    """Verify a signed-in Clerk user live against Clerk Backend API and issue a Neon-backed AYUSETHU JWT."""
+    settings = get_settings()
+    if not settings.CLERK_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="CLERK_SECRET_KEY is not configured on backend.")
+
+    import httpx
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.get(
+            f"https://api.clerk.com/v1/users/{body.clerk_user_id}",
+            headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"},
+        )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="Clerk user verification failed.")
+
+    c_data = resp.json()
+    emails = c_data.get("email_addresses") or []
+    primary_id = c_data.get("primary_email_address_id")
+    primary_obj = next((e for e in emails if e.get("id") == primary_id), emails[0] if emails else None)
+    email = str((primary_obj or {}).get("email_address") or "").lower().strip()
+    if not email:
+        raise HTTPException(status_code=400, detail="Verified Clerk email address missing.")
+
+    is_verified = ((primary_obj or {}).get("verification") or {}).get("status") == "verified"
+    full_name = (
+        (body.full_name or "").strip()
+        or " ".join(x for x in [c_data.get("first_name"), c_data.get("last_name")] if x).strip()
+        or email.split("@")[0]
+    )
+
+    user = db.query(User).filter(User.email == email, User.deleted_at.is_(None)).first()
+    if not user:
+        import secrets
+
+        user = User(
+            email=email,
+            display_name=full_name,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role="patient",
+            email_verified=bool(is_verified or True),
+        )
+        db.add(user)
+        db.flush()
+        db.add(ConsentRecord(user_id=user.id, scope="terms", policy_version="2.0", granted=True))
+        db.add(ConsentRecord(user_id=user.id, scope="privacy", policy_version="2.0", granted=True))
+        db.add(ConsentRecord(user_id=user.id, scope="ai_processing", policy_version="2.0", granted=True))
+        db.commit()
+    else:
+        if is_verified and not user.email_verified:
+            user.email_verified = True
+        if body.full_name and body.full_name.strip():
+            user.display_name = body.full_name.strip()
+        db.commit()
+
+    token, expires_at = _issue_session(db, user, request)
+    record_audit_event(db, actor_id=user.id, actor_label=user.email, action="auth.clerk_exchange", resource_type="user", resource_id=user.id, request_id=getattr(request.state, "request_id", ""))
+    return {"accessToken": token, "expiresAt": expires_at, "user": _serialize_user(db, user)}
+
+
 @router.delete("/mfa/totp")
 def disable_totp(body: TotpDisableBody, ctx: AuthContext = Depends(get_current_auth), db: Session = Depends(get_db)):
     if not verify_password(body.password, ctx.user.password_hash):

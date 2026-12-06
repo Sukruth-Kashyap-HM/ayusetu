@@ -6,6 +6,47 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { describeError } from '@/services/api/client'
 import { useSessionStore } from '@/stores/session'
+import { useUiStore } from '@/stores/ui'
+
+const HI_UI: Record<string, string> = {
+  'Wound Check & Healing Tracker': 'घाव जांच और हीलिंग ट्रैकर',
+  'Chest X-Ray, CT, MRI & Skin AI': 'छाती एक्स-रे, सीटी, एमआरआई और त्वचा AI',
+  'Scan & DICOM Viewer': 'स्कैन और DICOM व्यूअर',
+  'AYUSETHU Health Helper': 'आयुसेतु स्वास्थ्य सहायक',
+  'My Encrypted Health Records': 'मेरे एन्क्रिप्टेड स्वास्थ्य रिकॉर्ड',
+  'Doctors & Public Hospitals': 'डॉक्टर और सरकारी अस्पताल',
+  'Government Health Schemes': 'सरकारी स्वास्थ्य योजनाएँ',
+  'Hospital Hygiene & Conduct Grievance Portal': 'अस्पताल स्वच्छता और आचरण शिकायत पोर्टल',
+  'AyuCard Offline QR Health Passport': 'आयुकार्ड ऑफ़लाइन QR स्वास्थ्य पासपोर्ट',
+  'Privacy, Security & Legal Terms': 'गोपनीयता, सुरक्षा और कानूनी शर्तें',
+  'Privacy, Security & Legal': 'गोपनीयता, सुरक्षा और कानूनी जानकारी',
+  'Daily Checkups': 'दैनिक जांच',
+  'Health Scans & AI': 'हेल्थ स्कैन और AI',
+  'Encrypted Vault': 'एन्क्रिप्टेड वॉल्ट',
+  'Verified Public Directory': 'सत्यापित सरकारी निर्देशिका',
+  'Citizen Redressal': 'नागरिक शिकायत निवारण',
+  'Portable Emergency Identity': 'आपातकालीन स्वास्थ्य पहचान',
+}
+
+const KN_UI: Record<string, string> = {
+  'Wound Check & Healing Tracker': 'ಗಾಯ ಪರಿಶೀಲನೆ ಮತ್ತು ಗುಣಮುಖ ಟ್ರ್ಯಾಕರ್',
+  'Chest X-Ray, CT, MRI & Skin AI': 'ಎದೆ ಎಕ್ಸ್-ರೇ, ಸಿಟಿ, ಎಂಆರ್‌ಐ ಮತ್ತು ಚರ್ಮದ AI',
+  'Scan & DICOM Viewer': 'ಸ್ಕ್ಯಾನ್ ಮತ್ತು DICOM ವೀಕ್ಷಕ',
+  'AYUSETHU Health Helper': 'ಆಯುಸೇತು ಆರೋಗ್ಯ ಸಹಾಯಕ',
+  'My Encrypted Health Records': 'ನನ್ನ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ ಆರೋಗ್ಯ ದಾಖಲೆಗಳು',
+  'Doctors & Public Hospitals': 'ವೈದ್ಯರು ಮತ್ತು ಸರ್ಕಾರಿ ಆಸ್ಪತ್ರೆಗಳು',
+  'Government Health Schemes': 'ಸರ್ಕಾರಿ ಆರೋಗ್ಯ ಯೋಜನೆಗಳು',
+  'Hospital Hygiene & Conduct Grievance Portal': 'ಆಸ್ಪತ್ರೆ ಸ್ವಚ್ಛತೆ ಮತ್ತು ವರ್ತನೆ ದೂರು ಪೋರ್ಟಲ್',
+  'AyuCard Offline QR Health Passport': 'ಆಯುಕಾರ್ಡ್ ಆಫ್‌ಲೈನ್ QR ಆರೋಗ್ಯ ಪಾಸ್‌ಪೋರ್ಟ್',
+  'Privacy, Security & Legal Terms': 'ಗೌಪ್ಯತೆ, ಭದ್ರತೆ ಮತ್ತು ಕಾನೂನು ನಿಯಮಗಳು',
+  'Privacy, Security & Legal': 'ಗೌಪ್ಯತೆ, ಭದ್ರತೆ ಮತ್ತು ಕಾನೂನು',
+  'Daily Checkups': 'ದೈನಂದಿನ ತಪಾಸಣೆ',
+  'Health Scans & AI': 'ಆರೋಗ್ಯ ಸ್ಕ್ಯಾನ್ ಮತ್ತು AI',
+  'Encrypted Vault': 'ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ ವಾಲ್ಟ್',
+  'Verified Public Directory': 'ಪರಿಶೀಲಿಸಿದ ಸರ್ಕಾರಿ ಪಟ್ಟಿ',
+  'Citizen Redressal': 'ನಾಗರಿಕ ದೂರು ಪರಿಹಾರ',
+  'Portable Emergency Identity': 'ತುರ್ತು ಆರೋಗ್ಯ ಗುರುತಿನ ಚೀಟಿ',
+}
 
 /** Marks content rendered from synthetic fixtures. */
 export function DemoBadge({ className, label = 'Demo data' }: { className?: string; label?: string }) {
@@ -24,12 +65,25 @@ export function SourceBadge({ source, className }: { source?: 'api' | 'demo'; cl
 
 /** Required safety wording from dossier §8. */
 export function AIDisclaimer({ className, compact }: { className?: string; compact?: boolean }) {
+  const locale = useUiStore((s) => s.locale)
+  const lead =
+    locale === 'hi'
+      ? 'AI-सहायक शोध आउटपुट — योग्य डॉक्टर की समीक्षा आवश्यक है।'
+      : locale === 'kn'
+        ? 'AI-ಸಹಾಯದ ಸಂಶೋಧನಾ ವರದಿ — ಅರ್ಹ ವೈದ್ಯರ ಪರಿಶೀಲನೆ ಅಗತ್ಯವಿದೆ.'
+        : 'AI-assisted research output — requires qualified professional review.'
+  const rest =
+    locale === 'hi'
+      ? ' यह केवल संभावित संकेत हैं, अंतिम निदान या उपचार सलाह नहीं। आपात स्थिति में 108/112 पर कॉल करें।'
+      : locale === 'kn'
+        ? ' ಇವು ಸಂಭಾವ್ಯ ಸೂಚನೆಗಳು ಮಾತ್ರ; ಇದು ವೈದ್ಯಕೀಯ ರೋಗನಿರ್ಣಯ ಅಥವಾ ಚಿಕಿತ್ಸೆಯಲ್ಲ. ತುರ್ತು ಪರಿಸ್ಥಿತಿಯಲ್ಲಿ 108/112 ಗೆ ಕರೆ ಮಾಡಿ.'
+        : ' Results are possible findings only. This is not a diagnosis, rule-out, triage decision or treatment recommendation.'
   return (
     <div role="note" className={cn('flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/[0.07] text-warning', compact ? 'px-3 py-2 text-[11.5px]' : 'px-4 py-3 text-[13px]', className)}>
       <ShieldAlert className={cn('mt-0.5 shrink-0', compact ? 'size-3.5' : 'size-4')} aria-hidden />
       <p className="leading-relaxed">
-        <strong className="font-semibold">AI-assisted research output — requires qualified professional review.</strong>
-        {!compact && ' Results are possible findings only. This is not a diagnosis, rule-out, triage decision or treatment recommendation.'}
+        <strong className="font-semibold">{lead}</strong>
+        {!compact && rest}
       </p>
     </div>
   )
@@ -84,12 +138,16 @@ export function ErrorState({ error, onRetry, className, title = 'Could not load 
 }
 
 export function PageHeader({ eyebrow, title, description, actions, badge }: { eyebrow?: string; title: string; description?: React.ReactNode; actions?: React.ReactNode; badge?: React.ReactNode }) {
+  const locale = useUiStore((s) => s.locale)
+  const dict = locale === 'hi' ? HI_UI : locale === 'kn' ? KN_UI : null
+  const localizedEyebrow = eyebrow && dict?.[eyebrow] ? dict[eyebrow] : eyebrow
+  const localizedTitle = dict?.[title] ?? title
   return (
     <header className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
-        {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
+        {localizedEyebrow && <p className="eyebrow mb-2">{localizedEyebrow}</p>}
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-[1.65rem] font-semibold leading-tight tracking-tight md:text-3xl">{title}</h1>
+          <h1 className="font-display text-[1.65rem] font-semibold leading-tight tracking-tight md:text-3xl">{localizedTitle}</h1>
           {badge}
         </div>
         {description && <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>}

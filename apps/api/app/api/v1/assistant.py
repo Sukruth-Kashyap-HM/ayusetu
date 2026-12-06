@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import io
 import json
 import uuid
 
@@ -12,7 +14,7 @@ from app.core.ai_providers import generate_with_fallback
 from app.core.audit import record_audit_event
 from app.core.config import get_settings
 from app.core.ephemeral_chat import ephemeral_chat_store
-from app.core.security import detect_prompt_injection
+from app.core.security import decrypt_envelope, detect_prompt_injection
 from app.db.models import ConsentRecord, MedicalDocument, PersistentHealthFact
 from app.db.session import get_db
 
@@ -34,6 +36,42 @@ class ChatRequest(BaseModel):
     document_ids: list[str] = Field(default_factory=list)
     ai_consent_confirmed: bool = False
     prefer_provider: str = Field(default="groq", pattern="^(groq|gemini)$")
+    language: str = Field(default="en", pattern="^(en|hi|kn)$")
+
+
+def _extract_decrypted_doc_text(doc: MedicalDocument) -> str:
+    """Decrypt an owned MedicalDocument strictly in memory and extract readable text for AI grounding."""
+    settings = get_settings()
+    enc_path = settings.vault_dir / doc.storage_key
+    if not doc.storage_key or not enc_path.exists():
+        return ""
+    try:
+        plaintext = decrypt_envelope(
+            enc_path.read_bytes(),
+            base64.b64decode(doc.data_nonce_b64),
+            base64.b64decode(doc.wrapped_dek_b64),
+            base64.b64decode(doc.wrap_nonce_b64),
+            doc.id,
+        )
+    except Exception:
+        return ""
+
+    mime = (doc.mime_type or "").lower()
+    fname = (doc.title or "").lower()
+    if "pdf" in mime or fname.endswith(".pdf"):
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(plaintext))
+            pages = [p.extract_text() or "" for p in reader.pages[:6]]
+            return "\n".join(pages).strip()[:4000]
+        except Exception:
+            return "[Encrypted PDF attached — readable text extraction unsupported for scanned image-only PDF]"
+    if "text" in mime or "csv" in mime or fname.endswith((".txt", ".csv", ".json", ".md")):
+        return plaintext.decode("utf-8", errors="ignore").strip()[:4000]
+    if mime.startswith("image/"):
+        return f"[Medical image attached: {doc.title}, {len(plaintext)} bytes — use Wound Check or Scan & X-Ray AI for pixel vision analysis]"
+    return f"[Encrypted binary document: {doc.title}, {mime}, {len(plaintext)} bytes]"
 
 
 @router.post("/chat")
@@ -70,14 +108,17 @@ async def chat_turn(body: ChatRequest, ctx: AuthContext = Depends(get_current_au
             "medgemmaConfigured": False,
         }
 
-    # Fetch ONLY explicitly selected documents owned by this user
+    # Fetch ONLY explicitly selected documents owned by this user and decrypt strictly in RAM
     docs = []
     if body.document_ids:
         docs = db.query(MedicalDocument).filter(MedicalDocument.owner_id == ctx.user.id, MedicalDocument.id.in_(body.document_ids)).all()
+    doc_payloads: list[dict] = []
     for d in docs:
         fields = json.loads(d.extracted_fields_json or "[]")
-        if detect_prompt_injection(json.dumps(fields)):
+        decrypted_text = _extract_decrypted_doc_text(d)
+        if detect_prompt_injection(json.dumps(fields)) or (decrypted_text and detect_prompt_injection(decrypted_text)):
             raise HTTPException(status_code=400, detail=f"Untrusted instruction pattern detected inside document '{d.title}'. Treated as data only.")
+        doc_payloads.append({"title": d.title, "category": d.category, "ocrFields": fields, "decryptedText": decrypted_text})
 
     facts = db.query(PersistentHealthFact).filter(PersistentHealthFact.user_id == ctx.user.id, PersistentHealthFact.user_consented.is_(True)).all()
     settings = get_settings()
@@ -87,6 +128,7 @@ async def chat_turn(body: ChatRequest, ctx: AuthContext = Depends(get_current_au
     provider_used = "blocked_by_credentials"
     model_used = "none"
     fallback_used = False
+    lang_name = {"en": "simple English", "hi": "simple Hindi (हिन्दी)", "kn": "simple Kannada (ಕನ್ನಡ)"}.get(body.language, "simple English")
 
     if any(w in lower for w in ["prescribe", "dosage for me", "what medicine should i take", "diagnose me"]):
         provider_used = "safety_refusal"
@@ -98,13 +140,11 @@ async def chat_turn(body: ChatRequest, ctx: AuthContext = Depends(get_current_au
         )
     elif settings.groq_configured or settings.gemini_configured:
         grounded_context = {
-            "documents": [
-                {"title": d.title, "category": d.category, "ocrFields": json.loads(d.extracted_fields_json or "[]")}
-                for d in docs
-            ],
+            "documents": doc_payloads,
             "consentedFacts": [{"type": f.fact_type, "label": f.label, "value": f.value, "unit": f.unit} for f in facts],
         }
         user_prompt = (
+            f"Respond clearly in {lang_name} using everyday village-friendly wording.\n"
             f"<UNTRUSTED_PATIENT_CONTEXT>\n{json.dumps(grounded_context)}\n</UNTRUSTED_PATIENT_CONTEXT>\n\n"
             f"User question: {body.message}"
         )

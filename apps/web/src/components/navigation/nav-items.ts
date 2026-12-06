@@ -9,8 +9,10 @@ import {
   Landmark,
   LayoutDashboard,
   MonitorDot,
+  QrCode,
   ScanLine,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Stethoscope,
   Target,
@@ -50,8 +52,10 @@ export const NAV_GROUPS: NavGroup[] = [
     groupKey: 'nav.connectedCare',
     items: [
       { to: '/app/healthbridge', key: 'nav.healthbridge', icon: FolderHeart },
+      { to: '/app/passport', key: 'nav.passport', icon: QrCode },
       { to: '/app/specialists', key: 'nav.specialists', icon: Stethoscope },
       { to: '/app/schemebridge', key: 'nav.schemebridge', icon: Landmark },
+      { to: '/app/grievances', key: 'nav.grievances', icon: ShieldAlert },
     ],
   },
   {

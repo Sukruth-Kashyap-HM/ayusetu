@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   Calendar,
   Download,
+  Eye,
   FileText,
   Folder,
   FolderHeart,
@@ -13,6 +14,7 @@ import {
   Plus,
   Save,
   Search,
+  Send,
   Share2,
   ShieldAlert,
   ShieldOff,
@@ -66,6 +68,11 @@ export function HealthBridgePage() {
   const [savingFields, setSavingFields] = React.useState(false)
   const [deletingId, setDeletingId] = React.useState<string | null>(null)
   const [downloadingId, setDownloadingId] = React.useState<string | null>(null)
+  const [previewDoc, setPreviewDoc] = React.useState<{ title: string; mimeType: string; url?: string; text?: string } | null>(null)
+  const [previewLoading, setPreviewLoading] = React.useState(false)
+  const [transferEmail, setTransferEmail] = React.useState('')
+  const [transferNote, setTransferNote] = React.useState('')
+  const [sendingEmail, setSendingEmail] = React.useState(false)
 
   // Real sharing form state
   const [shareEmail, setShareEmail] = React.useState('')
@@ -204,6 +211,53 @@ export function HealthBridgePage() {
       toast.error(describeError(err))
     } finally {
       setDownloadingId(null)
+    }
+  }
+
+  const openDecryptedPreview = async () => {
+    if (!selected) return
+    if (!accessToken || selected.id.startsWith('rec-')) {
+      toast.info('Sign in and upload to the encrypted vault to open decrypted previews.')
+      return
+    }
+    setPreviewLoading(true)
+    try {
+      const { blob, filename } = await api.records.downloadBlob(selected.id)
+      const mime = (blob.type || selected.mimeType || '').toLowerCase()
+      if (mime.includes('text') || mime.includes('csv') || filename.toLowerCase().endsWith('.txt') || filename.toLowerCase().endsWith('.csv')) {
+        const text = await blob.text()
+        setPreviewDoc({ title: selected.title, mimeType: mime || 'text/plain', text })
+      } else {
+        const url = URL.createObjectURL(blob)
+        setPreviewDoc({ title: selected.title, mimeType: mime, url })
+      }
+    } catch (err) {
+      toast.error(describeError(err))
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
+
+  const sendEmailTransfer = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selected || !transferEmail.trim()) return
+    setSendingEmail(true)
+    try {
+      const res = await api.records.emailTransfer(selected.id, {
+        recipient_email: transferEmail.trim(),
+        note: transferNote.trim() || undefined,
+      })
+      if (res.sent) {
+        toast.success(`Decrypted file "${res.filename}" emailed via SMTP to ${res.recipient}.`)
+        setTransferEmail('')
+        setTransferNote('')
+      } else {
+        toast.warning(`SMTP note: ${res.reason}. Check SMTP credentials / app password in .env.`)
+      }
+    } catch (err) {
+      toast.error(describeError(err))
+    } finally {
+      setSendingEmail(false)
     }
   }
 
@@ -488,11 +542,14 @@ export function HealthBridgePage() {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      <Button type="button" size="sm" loading={downloadingId === selected.id} onClick={downloadSelected}>
+                      <Button type="button" size="sm" loading={previewLoading} onClick={openDecryptedPreview}>
+                        <Eye /> Open / Preview
+                      </Button>
+                      <Button type="button" size="sm" variant="secondary" loading={downloadingId === selected.id} onClick={downloadSelected}>
                         <Download /> Download (Decrypt)
                       </Button>
                       <Button type="button" size="sm" variant="outline" onClick={() => setTab('sharing')}>
-                        <Share2 /> Share
+                        <Share2 /> Share Link
                       </Button>
                       <Button
                         type="button"
@@ -505,6 +562,31 @@ export function HealthBridgePage() {
                         <Trash2 /> Delete
                       </Button>
                     </div>
+
+                    {accessToken && !selected.id.startsWith('rec-') && (
+                      <form onSubmit={sendEmailTransfer} className="space-y-2 rounded-xl border border-border bg-muted/25 p-3">
+                        <p className="font-semibold flex items-center gap-1.5">
+                          <Mail className="size-3.5 text-primary" /> Email Decrypted Copy (SMTP)
+                        </p>
+                        <Input
+                          type="email"
+                          required
+                          value={transferEmail}
+                          onChange={(e) => setTransferEmail(e.target.value)}
+                          placeholder="doctor-or-family@email.com"
+                          className="h-8 text-xs"
+                        />
+                        <Input
+                          value={transferNote}
+                          onChange={(e) => setTransferNote(e.target.value)}
+                          placeholder="Optional note for recipient…"
+                          className="h-8 text-xs"
+                        />
+                        <Button type="submit" size="sm" variant="outline" className="w-full" loading={sendingEmail}>
+                          <Send /> Send Decrypted File by Email
+                        </Button>
+                      </form>
+                    )}
 
                     <div className="space-y-2.5 border-t border-border pt-3">
                       <p className="font-semibold">Extracted fields</p>
@@ -637,6 +719,32 @@ export function HealthBridgePage() {
           </Panel>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(previewDoc)}
+        onOpenChange={(open) => {
+          if (!open) {
+            if (previewDoc?.url) URL.revokeObjectURL(previewDoc.url)
+            setPreviewDoc(null)
+          }
+        }}
+      >
+        <DialogContent title={previewDoc?.title ?? 'Decrypted Preview'} description={`Decrypted strictly in memory · ${previewDoc?.mimeType ?? ''}`}>
+          {previewDoc?.text ? (
+            <pre className="max-h-[60vh] overflow-auto rounded-xl border border-border bg-muted/30 p-3 text-xs whitespace-pre-wrap">
+              {previewDoc.text}
+            </pre>
+          ) : previewDoc?.url && previewDoc.mimeType.startsWith('image/') ? (
+            <img src={previewDoc.url} alt={previewDoc.title} className="mx-auto max-h-[65vh] rounded-xl object-contain" />
+          ) : previewDoc?.url && previewDoc.mimeType.includes('pdf') ? (
+            <iframe src={previewDoc.url} title={previewDoc.title} className="h-[65vh] w-full rounded-xl border border-border" />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Binary format ({previewDoc?.mimeType || 'unknown'}). Use &ldquo;Download (Decrypt)&rdquo; to save and open in its native application.
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
         <DialogContent title="Upload to Document Vault" description="Drop medical reports, prescriptions, wound photos, or DICOM files.">

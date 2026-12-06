@@ -15,6 +15,7 @@ const schema = z.object({
   VITE_FIREBASE_AUTH_DOMAIN: z.string().optional(),
   VITE_FIREBASE_PROJECT_ID: z.string().optional(),
   VITE_FIREBASE_APP_ID: z.string().optional(),
+  VITE_CLERK_PUBLISHABLE_KEY: z.string().optional(),
   VITE_OHIF_VIEWER_URL: z.string().url().optional().or(z.literal('')),
   VITE_SIGNALING_URL: z.string().optional(),
 })
@@ -112,9 +113,11 @@ export const env = {
     projectId: raw.VITE_FIREBASE_PROJECT_ID ?? '',
     appId: raw.VITE_FIREBASE_APP_ID ?? '',
   },
+  clerkPublishableKey: raw.VITE_CLERK_PUBLISHABLE_KEY ?? '',
   ohifViewerUrl: raw.VITE_OHIF_VIEWER_URL ?? '',
   signalingUrl: raw.VITE_SIGNALING_URL ?? '',
 } as const
 
+export const isClerkConfigured = Boolean(env.clerkPublishableKey)
 export const isFirebaseConfigured = Boolean(env.firebase.apiKey && env.firebase.authDomain && env.firebase.projectId)
 export const isApiConfigured = Boolean(raw.VITE_API_BASE_URL)

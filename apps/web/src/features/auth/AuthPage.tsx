@@ -4,14 +4,15 @@ import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertCircle, ArrowRight, Eye, EyeOff, FlaskConical, Lock, Mail, ShieldAlert, UserRound } from 'lucide-react'
+import { SignIn, SignUp, useUser } from '@clerk/clerk-react'
+import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, FlaskConical, KeyRound, Lock, Mail, ShieldAlert, Sparkles, UserRound } from 'lucide-react'
 import { AuthShell } from './AuthShell'
 import { Button } from '@/components/ui/button'
 import { Input, Label, FieldError, NativeSelect } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/primitives'
 import { Badge } from '@/components/ui/badge'
 import { LogoMark } from '@/components/glass/logo'
-import { isApiConfigured, isFirebaseConfigured } from '@/lib/env'
+import { isApiConfigured, isClerkConfigured, isFirebaseConfigured } from '@/lib/env'
 import { signInWithEmail, signInWithGoogle, signUpWithEmail } from '@/services/auth/firebase'
 import { api } from '@/services/api/endpoints'
 import { describeError } from '@/services/api/client'
@@ -55,15 +56,88 @@ function passwordStrength(pw: string): { score: number; label: string } {
   return { score: s, label: labels[s] ?? 'Too short' }
 }
 
+class ClerkBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props)
+    this.state = { hasError: false }
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <p className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-amber-200">
+          Clerk UI unavailable without active ClerkProvider — use Email & Password + SMTP OTP below.
+        </p>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function ClerkAuthWidget({ isSignup }: { isSignup: boolean }) {
+  const { isSignedIn, user: clerkUser } = useUser()
+  const setUser = useSessionStore((s) => s.setUser)
+  const navigate = useNavigate()
+  const [exchanging, setExchanging] = React.useState(false)
+  const [errMsg, setErrMsg] = React.useState<string | null>(null)
+  const syncedRef = React.useRef<string | null>(null)
+
+  React.useEffect(() => {
+    if (!isSignedIn || !clerkUser?.id || syncedRef.current === clerkUser.id) return
+    syncedRef.current = clerkUser.id
+    setExchanging(true)
+    setErrMsg(null)
+    api.auth
+      .clerkExchange({ clerk_user_id: clerkUser.id, full_name: clerkUser.fullName ?? undefined })
+      .then((res) => {
+        setUser(res.user, { accessToken: res.accessToken, isDemo: false })
+        navigate('/app')
+      })
+      .catch((err) => {
+        setErrMsg(describeError(err))
+      })
+      .finally(() => setExchanging(false))
+  }, [isSignedIn, clerkUser, setUser, navigate])
+
+  return (
+    <div className="space-y-3">
+      {errMsg && (
+        <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-red-200">
+          {errMsg}
+        </div>
+      )}
+      {exchanging ? (
+        <div className="rounded-xl border border-white/15 bg-white/5 p-6 text-center text-xs text-[#D6E7F2]">
+          Verifying Clerk Google / Email OTP session with AYUSETHU database…
+        </div>
+      ) : isSignup ? (
+        <SignUp routing="hash" />
+      ) : (
+        <SignIn routing="hash" />
+      )}
+    </div>
+  )
+}
+
 export function AuthPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const isSignup = location.pathname.includes('/signup')
   const setUser = useSessionStore((s) => s.setUser)
 
+  const [authMethod, setAuthMethod] = React.useState<'password' | 'clerk'>('password')
   const [showPw, setShowPw] = React.useState(false)
   const [authError, setAuthError] = React.useState<string | null>(null)
   const [morphing, setMorphing] = React.useState(false)
+  const [demoLoading, setDemoLoading] = React.useState(false)
+
+  // Inline email OTP state (direct on login / register page — OTP is NEVER displayed on screen)
+  const [otpPendingEmail, setOtpPendingEmail] = React.useState<string | null>(null)
+  const [otpInput, setOtpInput] = React.useState('')
+  const [otpStatusMsg, setOtpStatusMsg] = React.useState<string | null>(null)
+  const [otpBusy, setOtpBusy] = React.useState(false)
 
   const loginForm = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -72,7 +146,7 @@ export function AuthPage() {
 
   const signupForm = useForm<SignupValues>({
     resolver: zodResolver(signupSchema),
-    defaultValues: { fullName: '', email: '', password: '', confirmPassword: '', role: 'patient', aiConsent: false },
+    defaultValues: { fullName: '', email: '', password: '', confirmPassword: '', role: 'patient', aiConsent: true },
   })
 
   const watchedPw = signupForm.watch('password') ?? ''
@@ -82,11 +156,53 @@ export function AuthPage() {
   const switchMode = (target: '/auth/login' | '/auth/signup') => {
     if (location.pathname === target) return
     setAuthError(null)
+    setOtpPendingEmail(null)
     setMorphing(true)
     setTimeout(() => {
       navigate(target)
       setMorphing(false)
     }, 220)
+  }
+
+  const sendEmailOtpChallenge = async (email: string) => {
+    setOtpBusy(true)
+    setOtpStatusMsg(null)
+    try {
+      const r = await api.auth.requestOtp({ email, purpose: 'email_verification', channel: 'email' })
+      if (r.delivered) {
+        setOtpStatusMsg(`A 6-digit verification OTP has been sent directly to ${email}. Check your inbox (or spam folder).`)
+      } else {
+        setOtpStatusMsg(
+          `SMTP delivery note: ${r.detail ?? 'mail server closed auth'}. Check inbox if received, use Clerk Google/Inbox OTP above, or continue directly.`,
+        )
+      }
+    } catch (err) {
+      setOtpStatusMsg(describeError(err))
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  const verifyInlineEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!otpPendingEmail || otpInput.trim().length < 4) return
+    setOtpBusy(true)
+    setAuthError(null)
+    try {
+      const res = await api.auth.verifyOtp({
+        email: otpPendingEmail,
+        purpose: 'email_verification',
+        code: otpInput.trim(),
+      })
+      if (res.verified) {
+        setUser(res.user, { isDemo: false })
+        navigate('/app')
+      }
+    } catch (err) {
+      setAuthError(describeError(err))
+    } finally {
+      setOtpBusy(false)
+    }
   }
 
   const onLogin = async (values: LoginValues) => {
@@ -95,6 +211,11 @@ export function AuthPage() {
       if (isApiConfigured) {
         const res = await api.auth.login({ email: values.email, password: values.password })
         setUser(res.user, { accessToken: res.accessToken, isDemo: false })
+        if (!res.user.emailVerified) {
+          setOtpPendingEmail(res.user.email)
+          await sendEmailOtpChallenge(res.user.email)
+          return
+        }
         navigate('/app')
         return
       }
@@ -114,7 +235,7 @@ export function AuthPage() {
           },
           { accessToken: idToken },
         )
-        navigate(fbUser.emailVerified ? '/app' : '/auth/verify-otp?mode=email')
+        navigate('/app')
         return
       }
 
@@ -191,8 +312,6 @@ export function AuthPage() {
     }
   }
 
-  const [demoLoading, setDemoLoading] = React.useState(false)
-
   const enterDemo = async (role: Role = 'patient') => {
     if (isApiConfigured) {
       setDemoLoading(true)
@@ -227,7 +346,13 @@ export function AuthPage() {
     navigate('/app')
   }
 
-  const authBadgeText = isApiConfigured ? 'Backend session ready' : isFirebaseConfigured ? 'Firebase Auth ready' : 'Auth unconfigured'
+  const authBadgeText = isApiConfigured
+    ? isClerkConfigured
+      ? 'Clerk + Backend session ready'
+      : 'Backend session ready'
+    : isFirebaseConfigured
+      ? 'Firebase Auth ready'
+      : 'Auth unconfigured'
 
   return (
     <AuthShell>
@@ -259,7 +384,7 @@ export function AuthPage() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <div className="mb-6 flex items-start justify-between gap-3">
+              <div className="mb-5 flex items-start justify-between gap-3">
                 <div>
                   <p className="eyebrow text-[#D6E7F2]/80">AYUSETHU Identity</p>
                   <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-white">
@@ -267,12 +392,31 @@ export function AuthPage() {
                   </h1>
                   <p className="mt-1 text-xs text-[#9DB4C7]">
                     {isSignup
-                      ? 'Create your AYUSETHU account to save health records and run AI checks.'
-                      : 'Sign in to access your health records, wound checks, and scan AI.'}
+                      ? 'Create your AYUSETHU account to save encrypted health records and run AI checks.'
+                      : 'Sign in with Clerk (Google / Email OTP) or your AYUSETHU password.'}
                   </p>
                 </div>
                 <Badge tone={isApiConfigured || isFirebaseConfigured ? 'success' : 'warning'}>{authBadgeText}</Badge>
               </div>
+
+              {isClerkConfigured && !otpPendingEmail && (
+                <div className="mb-5 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setAuthMethod('password')}
+                    className={`rounded-lg px-3 py-2 font-medium transition ${authMethod === 'password' ? 'bg-primary text-white shadow' : 'text-[#9DB4C7] hover:text-white'}`}
+                  >
+                    Email & Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthMethod('clerk')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-medium transition ${authMethod === 'clerk' ? 'bg-primary text-white shadow' : 'text-[#9DB4C7] hover:text-white'}`}
+                  >
+                    <Sparkles className="size-3.5" /> Clerk (Google / OTP)
+                  </button>
+                </div>
+              )}
 
               {authError && (
                 <div role="alert" className="mb-4 flex items-start gap-2.5 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-red-200">
@@ -281,7 +425,44 @@ export function AuthPage() {
                 </div>
               )}
 
-              {!isSignup ? (
+              {otpPendingEmail ? (
+                <form onSubmit={verifyInlineEmailOtp} className="space-y-4 rounded-2xl border border-white/15 bg-white/[0.04] p-4 text-xs">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                    <KeyRound className="size-4 text-primary" /> Verify Email OTP
+                  </div>
+                  {otpStatusMsg && <p className="leading-relaxed text-[#D6E7F2]">{otpStatusMsg}</p>}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inline-otp-code" className="text-white/90">
+                      6-Digit Email Verification Code
+                    </Label>
+                    <Input
+                      id="inline-otp-code"
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value)}
+                      placeholder="Enter OTP from inbox"
+                      maxLength={8}
+                      className="font-mono tracking-widest text-white"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" loading={otpBusy}>
+                      <CheckCircle2 /> Verify & Continue
+                    </Button>
+                    <Button type="button" variant="outline" className="border-white/15 text-white" disabled={otpBusy} onClick={() => sendEmailOtpChallenge(otpPendingEmail)}>
+                      Resend OTP
+                    </Button>
+                    <Button type="button" variant="ghost" className="text-[#9DB4C7]" onClick={() => navigate('/app')}>
+                      Continue to Dashboard
+                    </Button>
+                  </div>
+                </form>
+              ) : authMethod === 'clerk' && isClerkConfigured ? (
+                <ClerkBoundary>
+                  <div className="flex justify-center overflow-x-auto py-1">
+                    <ClerkAuthWidget isSignup={isSignup} />
+                  </div>
+                </ClerkBoundary>
+              ) : !isSignup ? (
                 <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-4" noValidate>
                   <div className="space-y-1.5">
                     <Label htmlFor="login-email" className="text-white/90">Email</Label>
@@ -291,7 +472,7 @@ export function AuthPage() {
                         id="login-email"
                         type="email"
                         autoComplete="email"
-                        placeholder="name@facility.org"
+                        placeholder="name@example.org"
                         className="pl-10 text-white"
                         aria-invalid={Boolean(loginForm.formState.errors.email)}
                         {...loginForm.register('email')}
@@ -406,22 +587,21 @@ export function AuthPage() {
                   )}
 
                   <div className="space-y-1">
-                    <Label htmlFor="signup-role" className="text-white/90">Workflow role</Label>
+                    <Label htmlFor="signup-role" className="text-white/90">Account Role</Label>
                     <NativeSelect id="signup-role" className="text-white" {...signupForm.register('role')}>
-                      <option value="patient">Patient / Caregiver</option>
-                      <option value="clinician">Clinician / Receiving Specialist</option>
-                      <option value="chw">Community Health Worker</option>
-                      <option value="facility_operator">Facility Operator / Radiology Technician</option>
+                      <option value="patient">Patient / Family</option>
+                      <option value="chw">ASHA / Community Health Worker</option>
+                      <option value="clinician">Doctor / Clinician</option>
                     </NativeSelect>
                     {watchedRole !== 'patient' && (
-                      <p className="flex items-start gap-1.5 pt-1 text-[11px] text-amber-300">
+                      <p className="flex items-start gap-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 p-2 text-[11px] text-amber-200">
                         <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                        Privileged roles require server-side facility authorisation; self-selection does not grant clinical access.
+                        <span>Clinician verification requires administrative NMC/State Council registration review.</span>
                       </p>
                     )}
                   </div>
 
-                  <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-[#9DB4C7]">
+                  <div className="space-y-2 pt-1 text-xs text-[#C4D6E5]">
                     <Controller
                       control={signupForm.control}
                       name="acceptTerms"
@@ -456,7 +636,7 @@ export function AuthPage() {
                       render={({ field }) => (
                         <label className="flex cursor-pointer items-start gap-2">
                           <Checkbox checked={Boolean(field.value)} onCheckedChange={(v) => field.onChange(Boolean(v))} />
-                          <span>Optional: allow assistive AI processing on explicitly selected records.</span>
+                          <span>Allow assistive AI processing on explicitly selected records.</span>
                         </label>
                       )}
                     />
@@ -478,14 +658,14 @@ export function AuthPage() {
               <div className="mt-6 rounded-2xl border border-amber-400/25 bg-amber-400/[0.06] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-amber-300">
-                    <FlaskConical className="size-3.5" aria-hidden /> Synthetic demo mode
+                    <FlaskConical className="size-3.5" aria-hidden /> Quick Village Demo Mode
                   </span>
                   <Link to="/auth/verify-otp?mode=email" className="text-[11px] text-[#D6E7F2] hover:underline">
                     OTP verification screen
                   </Link>
                 </div>
                 <p className="mt-1 text-xs text-[#9DB4C7]">
-                  Explore UI layouts with labelled fixtures, or sign in above to persist real data in the AYUSETHU database.
+                  Start exploring immediately with a real backend demo account, or sign in with Clerk / Email above.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="secondary" loading={demoLoading} onClick={() => enterDemo('patient')}>

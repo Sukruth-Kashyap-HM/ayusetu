@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -22,6 +23,7 @@ from app.api.deps import AuthContext, get_current_auth, get_optional_auth
 from app.api.v1.documents import save_encrypted_document
 from app.core.ai_providers import generate_with_fallback
 from app.core.audit import record_audit_event
+from app.core.cache import app_cache
 from app.core.config import get_settings
 from app.core.security import detect_prompt_injection
 from app.db.models import AIJob
@@ -460,6 +462,14 @@ def _run_radiology_inference(raw: bytes, filename: str, modality: str, study_ref
             "disclaimer": AI_DISCLAIMER,
         }
 
+    # Content-addressed SHA-256 + checkpoint-mtime TTL cache for fast repeat scans
+    img_sha = hashlib.sha256(raw).hexdigest()[:16]
+    ckpt_mtime = int(ckpt_path.stat().st_mtime_ns)
+    cache_key = f"rad:{mod}:{ckpt_mtime}:{img_sha}"
+    cached_res = app_cache.get(cache_key)
+    if cached_res is not None:
+        return {**cached_res, "cached": True}
+
     arr = np.frombuffer(raw, np.uint8)
     bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
@@ -467,14 +477,34 @@ def _run_radiology_inference(raw: bytes, filename: str, modality: str, study_ref
     weights_dict = state.get("state_dict") or state.get("model_state") or state if isinstance(state, dict) else state
 
     if mod == "cxr":
-        rgb = cv2.cvtColor(cv2.resize(bgr, (224, 224)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        use_clahe = bool(isinstance(state, dict) and state.get("use_clahe"))
+        use_imagenet = bool(isinstance(state, dict) and state.get("imagenet_norm"))
+        if use_clahe:
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            eq = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(cv2.resize(gray, (224, 224))).astype(np.float32) / 255.0
+            rgb = np.stack([eq, eq, eq], axis=-1)
+        else:
+            rgb = cv2.cvtColor(cv2.resize(bgr, (224, 224)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         tensor = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0)
+        if use_imagenet:
+            mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+            std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+            tensor = (tensor - mean) / std
         model = ChestXrayDenseNet(num_classes=len(labels), pretrained=False)
         model.load_state_dict(weights_dict)
         model.eval()
         with torch.no_grad():
             probs = torch.softmax(model(tensor), dim=1)[0].tolist()
-        top_idx = int(np.argmax(probs))
+        threshold = float(state.get("threshold", 0.5)) if isinstance(state, dict) else 0.5
+        if len(probs) == 2:
+            # Calibrate binary probabilities smoothly around the validation/Youden threshold
+            p_pos = float(probs[1])
+            if 0.0 < threshold < 1.0:
+                p_cal = (0.5 * p_pos / threshold) if p_pos < threshold else (0.5 + 0.5 * (p_pos - threshold) / (1.0 - threshold))
+                probs = [max(0.0, min(1.0, 1.0 - p_cal)), max(0.0, min(1.0, p_cal))]
+            top_idx = 1 if probs[1] >= 0.5 else 0
+        else:
+            top_idx = int(np.argmax(probs))
         cam = compute_gradcam(model, tensor.clone().requires_grad_(True), class_idx=top_idx)
     else:
         img_size = int(state.get("img_size", 96)) if isinstance(state, dict) else 96
@@ -498,10 +528,10 @@ def _run_radiology_inference(raw: bytes, filename: str, modality: str, study_ref
         reverse=True,
     )
     consensus = _radiomics_consensus(bgr, mod)
-    return {
+    out_payload = {
         "jobId": job_id,
         "modelId": spec["model_id"],
-        "modelVersion": "1.0.0",
+        "modelVersion": "1.1.0",
         "taskName": f"{mod}_classification",
         "modality": mod,
         "inputRef": study_ref or filename,
@@ -511,8 +541,11 @@ def _run_radiology_inference(raw: bytes, filename: str, modality: str, study_ref
         "outputArtifacts": artifacts,
         "qualityWarnings": warnings,
         "radiomicsConsensus": consensus,
+        "cached": False,
         "disclaimer": AI_DISCLAIMER,
     }
+    app_cache.set(cache_key, out_payload, ttl_seconds=600)
+    return out_payload
 
 
 @router.post("/cxr/analyse")

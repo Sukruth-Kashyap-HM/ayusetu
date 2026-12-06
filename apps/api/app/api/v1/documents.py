@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, get_current_auth
 from app.core.audit import record_audit_event
 from app.core.config import get_settings
+from app.core.mailer import send_email_with_attachment
 from app.core.security import decrypt_envelope, encrypt_envelope, validate_upload_file
-from app.db.models import MedicalDocument, ShareGrant
+from app.db.models import MedicalDocument, Notification, ShareGrant
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/v1", tags=["healthbridge"])
@@ -31,6 +32,11 @@ class ShareCreateBody(BaseModel):
     recipient_role: str = Field(default="clinician", pattern="^(clinician|caregiver|chw)$")
     purpose: str = Field(min_length=2, max_length=200)
     expires_hours: int = Field(default=48, ge=1, le=720)
+
+
+class RecordEmailBody(BaseModel):
+    recipient_email: EmailStr
+    note: str = Field(default="", max_length=400)
 
 
 def _doc_to_dict(doc: MedicalDocument) -> dict:
@@ -131,6 +137,15 @@ async def upload_record(
         plaintext=data,
         facility_name=facility_name.strip() or None,
     )
+    db.add(
+        Notification(
+            user_id=ctx.user.id,
+            kind="record_shared",
+            title=f"Encrypted record stored: {doc.title}",
+            body=f"Stored with AES-256-GCM encryption inside '{doc.folder}'.",
+        )
+    )
+    db.commit()
     record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="document.upload", resource_type="document", resource_id=doc.id, request_id=ctx.request_id)
     return _doc_to_dict(doc)
 
@@ -175,6 +190,54 @@ def download_record(doc_id: str, ctx: AuthContext = Depends(get_current_auth), d
     record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="document.download", resource_type="document", resource_id=doc.id, request_id=ctx.request_id)
     safe_name = doc.title.replace('"', "").replace("\n", "")
     return Response(content=plaintext, media_type=doc.mime_type, headers={"Content-Disposition": f'attachment; filename="{safe_name}"'})
+
+
+@router.post("/records/{doc_id}/email-transfer")
+async def email_decrypted_record(
+    doc_id: str,
+    body: RecordEmailBody,
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    """Decrypt an owned medical document strictly in-memory and attach it to a transactional SMTP email."""
+    doc = _authorize_document_read(db, db.query(MedicalDocument).filter(MedicalDocument.id == doc_id).first(), ctx)
+    settings = get_settings()
+    enc_path = settings.vault_dir / doc.storage_key
+    if not enc_path.exists():
+        raise HTTPException(status_code=404, detail="Encrypted object missing from vault.")
+    plaintext = decrypt_envelope(
+        enc_path.read_bytes(),
+        base64.b64decode(doc.data_nonce_b64),
+        base64.b64decode(doc.wrapped_dek_b64),
+        base64.b64decode(doc.wrap_nonce_b64),
+        doc.id,
+    )
+    note_txt = f"\nMessage from {ctx.user.display_name}: {body.note.strip()}\n" if body.note.strip() else ""
+    delivery = await send_email_with_attachment(
+        to_email=body.recipient_email.lower().strip(),
+        subject=f"AYUSETHU Medical Record: {doc.title}",
+        body_text=(
+            f"Hello,\n\n{ctx.user.display_name} ({ctx.user.email}) shared a decrypted medical record from AYUSETHU.\n"
+            f"Document: {doc.title} ({doc.category})\n"
+            f"SHA-256: {doc.sha256_hex}\n"
+            f"{note_txt}\n"
+            "Please handle confidentially and consult a qualified doctor for medical interpretation."
+        ),
+        attachment_bytes=plaintext,
+        attachment_filename=doc.title,
+        attachment_mime=doc.mime_type,
+    )
+    db.add(
+        Notification(
+            user_id=ctx.user.id,
+            kind="record_shared",
+            title=f"Document email transfer {'sent' if delivery.get('sent') else 'attempted'}: {doc.title}",
+            body=f"Recipient: {body.recipient_email} ({delivery.get('reason', 'delivered')}).",
+        )
+    )
+    db.commit()
+    record_audit_event(db, actor_id=ctx.user.id, actor_label=ctx.user.email, action="document.email_transfer", resource_type="document", resource_id=doc.id, request_id=ctx.request_id)
+    return {"sent": bool(delivery.get("sent")), "reason": delivery.get("reason", "delivered"), "recipient": body.recipient_email, "filename": doc.title}
 
 
 @router.patch("/records/{doc_id}")

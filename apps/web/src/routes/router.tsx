@@ -16,6 +16,8 @@ const HealthBridgePage = React.lazy(() => import('@/features/healthbridge/Health
 const AssistantPage = React.lazy(() => import('@/features/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage })))
 const SchemeBridgePage = React.lazy(() => import('@/features/schemebridge/SchemeBridgePage').then((m) => ({ default: m.SchemeBridgePage })))
 const SpecialistsPage = React.lazy(() => import('@/features/clinician/SpecialistsPage').then((m) => ({ default: m.SpecialistsPage })))
+const GrievancePage = React.lazy(() => import('@/features/grievances/GrievancePage').then((m) => ({ default: m.GrievancePage })))
+const AyuCardPage = React.lazy(() => import('@/features/passport/AyuCardPage').then((m) => ({ default: m.AyuCardPage })))
 const MobileCameraPairPage = React.lazy(() => import('@/features/carelink/MobileCameraPairPage').then((m) => ({ default: m.MobileCameraPairPage })))
 const LegalPage = React.lazy(() => import('@/features/legal/LegalPages').then((m) => ({ default: m.LegalPage })))
 const PrivacySecurityPage = React.lazy(() => import('@/features/security/PrivacySecurityPage').then((m) => ({ default: m.PrivacySecurityPage })))
@@ -75,8 +77,10 @@ export const router = createBrowserRouter([
       { path: 'viewer', element: withSuspense(<ImagingViewerPage />) },
       { path: 'assistant', element: withSuspense(<AssistantPage />) },
       { path: 'healthbridge', element: withSuspense(<HealthBridgePage />) },
+      { path: 'passport', element: withSuspense(<AyuCardPage />) },
       { path: 'schemebridge', element: withSuspense(<SchemeBridgePage />) },
       { path: 'specialists', element: withSuspense(<SpecialistsPage />) },
+      { path: 'grievances', element: withSuspense(<GrievancePage />) },
       { path: 'privacy', element: withSuspense(<PrivacySecurityPage />) },
       { path: 'appointments', element: withSuspense(<AppointmentsPage />) },
       { path: 'goals', element: withSuspense(<GoalsPage />) },

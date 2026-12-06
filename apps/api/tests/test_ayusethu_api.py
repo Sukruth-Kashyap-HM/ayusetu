@@ -638,4 +638,97 @@ def test_unauth_analysis_vault_roundtrip_and_karnataka_directory(client: TestCli
     assert sp.status_code == 200 and len(sp.json()) >= 6
 
 
+def test_cache_schemes_hospitals_vault_assistant_email_and_cross_notifications(client: TestClient, monkeypatch):
+    # 1. TTL cache & readiness exposure
+    r1 = client.get("/api/v1/schemes")
+    r2 = client.get("/api/v1/schemes")
+    assert r1.status_code == 200 and r2.status_code == 200 and len(r2.json()) >= 12
+    assert len(client.get("/api/v1/hospitals").json()) >= 25
+    assert len(client.get("/api/v1/specialists").json()) >= 10
+
+    cs = client.get("/api/v1/system/cache-stats")
+    assert cs.status_code == 200 and cs.json()["hits"] >= 1
+
+    # 2. Encrypted document -> Health Helper decryption & context injection
+    tok, _ = _signup_and_login(client, "vault-helper@example.org")
+    note_text = b"Haemoglobin 13.8 g/dL, Fasting glucose 96 mg/dL, Chest X-ray clear."
+    up = client.post(
+        "/api/v1/records/upload",
+        headers={"Authorization": f"Bearer {tok}"},
+        files={"file": ("lab-summary.txt", note_text, "text/plain")},
+        data={"title": "Annual Blood Panel", "category": "lab", "folder": "Lab reports"},
+    )
+    assert up.status_code == 201, up.text
+    doc_id = up.json()["id"]
+
+    # Mock Groq/Gemini HTTP call so offline CI asserts decrypted doc reaches prompt cleanly
+    captured_prompts: list[str] = []
+
+    class FakeResp:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Your haemoglobin is 13.8 g/dL. Please review with your physician."}}]}
+
+    async def fake_post(self, url, **kwargs):
+        captured_prompts.append(str(kwargs.get("json", {})))
+        return FakeResp()
+
+    import httpx
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "GROQ_API_KEY", "gsk_test_mock_key")
+
+    chat = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"message": "Explain my haemoglobin value", "consent_acknowledged": True, "document_ids": [doc_id], "language": "kn"},
+    )
+    assert chat.status_code == 200, chat.text
+    assert any("13.8 g/dL" in p for p in captured_prompts)
+    assert any("Kannada" in p for p in captured_prompts)
+
+    # 3. Decrypted Email Transfer over SMTP (mocked mailer)
+    sent_attachments: list[tuple[str, str, int]] = []
+    from app.api.v1 import documents as docs_mod
+
+    async def fake_send_attachment(to_email, subject, body_text, attachment_bytes, attachment_filename, attachment_mime):
+        sent_attachments.append((to_email, attachment_filename, len(attachment_bytes)))
+        return {"sent": True, "reason": "Sent via SMTP"}
+
+    monkeypatch.setattr(docs_mod, "send_email_with_attachment", fake_send_attachment)
+    em = client.post(
+        f"/api/v1/records/{doc_id}/email-transfer",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"recipient_email": "doctor@example.org", "note": "Sharing lab report"},
+    )
+    assert em.status_code == 200 and em.json()["sent"] is True
+    assert sent_attachments == [("doctor@example.org", "Annual Blood Panel", len(note_text))]
+
+    # 4. Cross-linked notifications triggered by Goals, Grievances, Vault Upload & Email Transfer
+    g = client.post(
+        "/api/v1/goals",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"label": "Morning walk", "progress": 0, "target": 30, "unit": "min"},
+    )
+    assert g.status_code == 201
+    gr = client.post(
+        "/api/v1/grievances",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"grievance_type": "hygiene", "category": "Ward Sanitization", "description": "Restroom cleaning required on floor 2.", "location": "District Hospital"},
+    )
+    assert gr.status_code == 201
+    notifs = client.get("/api/v1/notifications", headers={"Authorization": f"Bearer {tok}"})
+    assert notifs.status_code == 200
+    titles = " | ".join(n["title"] for n in notifs.json())
+    assert "Health goal added" in titles
+    assert "Encrypted record stored" in titles
+    assert "Document email transfer sent" in titles
+    assert "Hospital complaint saved" in titles
+
+
+
 
